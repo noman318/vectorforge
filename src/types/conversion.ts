@@ -76,3 +76,40 @@ export interface ConversionError {
   code: string;
   message: string;
 }
+
+/**
+ * Error codes returned when an upload is rejected. Shared by the API and the
+ * upload UI so both sides agree on the meaning of each failure.
+ */
+export const UPLOAD_ERROR_CODES = [
+  "FILE_MISSING",
+  "FILE_EMPTY",
+  "FILE_TOO_LARGE",
+  "UNSUPPORTED_FORMAT",
+  "DIMENSIONS_TOO_LARGE",
+  "CORRUPT_IMAGE",
+  "INTERNAL_ERROR",
+] as const;
+
+export type UploadErrorCode = (typeof UPLOAD_ERROR_CODES)[number];
+
+/** Public representation of a conversion returned by the API. */
+export interface ConversionDto {
+  id: string;
+  status: ConversionStatus;
+  originalFile: {
+    filename: string;
+    format: RasterInputFormat;
+    size: number;
+    width: number;
+    height: number;
+  };
+  engine: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Shape of every error response body from `/api/v1`. */
+export interface ApiErrorBody {
+  error: ConversionError;
+}
