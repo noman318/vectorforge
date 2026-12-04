@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+!.env.example
+
+# local private file storage (never commit or serve publicly)
+/storage
+
+# playwright
+/test-results
+/playwright-report
+/blob-report
+/playwright/.cache

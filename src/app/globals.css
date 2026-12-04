@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  /* Backgrounds */
+  --color-vf-bg: #f5f6f7;
+  --color-vf-surface: #ffffff;
+  --color-vf-surface-muted: #f0f2f4;
+  --color-vf-surface-inset: #e9edf0;
+
+  /* Typography */
+  --color-vf-text: #171a1d;
+  --color-vf-text-secondary: #5f6872;
+  --color-vf-text-tertiary: #87909a;
+
+  /* Borders */
+  --color-vf-border: #dfe3e7;
+  --color-vf-border-strong: #c9d0d7;
+
+  /* Primary accent */
+  --color-vf-accent: #236b5b;
+  --color-vf-accent-hover: #1b594b;
+  --color-vf-accent-soft: #e7f1ed;
+  --color-vf-on-accent: #ffffff;
+
+  /* Semantic colors */
+  --color-vf-danger: #b42318;
+  --color-vf-warning: #946200;
+  --color-vf-success: #237a4b;
+  --color-vf-info: #2563a6;
+
+  /* Radius */
+  --radius-vf-sm: 6px;
+  --radius-vf-md: 10px;
+  --radius-vf-lg: 14px;
+
+  /* Shadows */
+  --shadow-vf-panel: 0 1px 2px rgb(16 24 40 / 5%);
+  --shadow-vf-popover: 0 8px 28px rgb(16 24 40 / 12%);
+}
+
+/* Fonts are loaded by next/font and exposed as CSS variables on <html>. */
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@layer base {
+  body {
+    @apply bg-vf-bg font-sans text-vf-text;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
