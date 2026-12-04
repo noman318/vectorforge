@@ -3,6 +3,8 @@
  *
  * Owns:
  *   - One entry per file the user added (name, size, lifecycle status).
+ *   - For uploaded files, the latest `ConversionDto` snapshot from the API,
+ *     refreshed by `useConversionPolling` while a job is active.
  *   - The display order of those entries.
  *
  * Must NOT own:
@@ -13,8 +15,10 @@
  *     so the row can display it.
  *
  * Used by:
- *   - `useUploadActions` (the only writer; runs uploads and removals).
- *   - `UploadPanel`, `UploadDropzone`, `UploadList`, `UploadItemRow` (readers).
+ *   - Writers: `useUploadActions` (uploads, removals), `useConversionActions`
+ *     (start, cancel, retry) and `useConversionPolling` (status refresh).
+ *   - Readers: `UploadPanel`, `UploadDropzone`, `UploadItemRow`,
+ *     `ConversionSettings`.
  *
  * Not persisted: entries reference in-memory files that do not survive a
  * page reload, so restoring them would show rows that cannot be acted on.
@@ -73,6 +77,19 @@ interface UploadActions {
    * failed the deletion, keeping `message` so the row can explain why.
    */
   restoreAfterFailedRemoval: (id: string, message: string) => void;
+
+  /**
+   * Replaces the conversion snapshot of an uploaded item with a newer one
+   * from the API and clears any previous action error. Ignored unless the
+   * item is `uploaded`, so a poll response cannot resurrect a removed row.
+   */
+  updateConversion: (id: string, conversion: ConversionDto) => void;
+
+  /**
+   * Shows `message` on an uploaded item after a convert, cancel or retry
+   * request failed. The conversion snapshot is left unchanged.
+   */
+  setActionError: (id: string, message: string) => void;
 
   /** Removes an entry from the list. The caller releases its local file. */
   removeItem: (id: string) => void;
@@ -218,13 +235,42 @@ export const useUploadStore = create<UploadStore>()(
                       status: {
                         kind: "uploaded",
                         conversion: item.status.conversion,
-                        removeError: message,
+                        actionError: message,
                       },
                     }
                   : item,
             ),
           undefined,
           "upload/restoreAfterFailedRemoval",
+        ),
+
+      updateConversion: (id, conversion) =>
+        set(
+          (state) =>
+            updateItem(
+              state,
+              id,
+              (item) => item.status.kind === "uploaded",
+              (item) => ({ ...item, status: { kind: "uploaded", conversion } }),
+            ),
+          undefined,
+          "upload/updateConversion",
+        ),
+
+      setActionError: (id, message) =>
+        set(
+          (state) =>
+            updateItem(
+              state,
+              id,
+              (item) => item.status.kind === "uploaded",
+              (item) =>
+                item.status.kind === "uploaded"
+                  ? { ...item, status: { ...item.status, actionError: message } }
+                  : item,
+            ),
+          undefined,
+          "upload/setActionError",
         ),
 
       removeItem: (id) =>
@@ -275,3 +321,15 @@ export const selectUploadedCount = (state: UploadStore) =>
     const kind = state.items[id]?.status.kind;
     return kind === "uploaded" || kind === "removing";
   }).length;
+
+/**
+ * IDs of uploaded items whose conversion can be started with the current
+ * settings (status UPLOADED). Returns a new array on every call, so
+ * components must wrap it in `useShallow` to avoid re-rendering on every
+ * store change.
+ */
+export const selectStartableIds = (state: UploadStore) =>
+  state.order.filter((id) => {
+    const status = state.items[id]?.status;
+    return status?.kind === "uploaded" && status.conversion.status === "UPLOADED";
+  });

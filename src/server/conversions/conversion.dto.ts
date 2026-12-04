@@ -1,8 +1,15 @@
 import "server-only";
 import type { ConversionDocument } from "@/server/database/models/conversion.model";
-import type { ConversionDto, RasterInputFormat } from "@/types/conversion";
+import type {
+  ConversionDto,
+  ConversionOptions,
+  RasterInputFormat,
+} from "@/types/conversion";
 
-/** Maps a database document to the public API shape. Never leaks storage keys. */
+/**
+ * Maps a database document to the public API shape. Never leaks storage
+ * keys, job IDs or internal timestamps.
+ */
 export function toConversionDto(doc: ConversionDocument): ConversionDto {
   return {
     id: doc._id.toString(),
@@ -15,6 +22,17 @@ export function toConversionDto(doc: ConversionDocument): ConversionDto {
       height: doc.originalFile.height,
     },
     engine: doc.engine ?? null,
+    options: doc.options ? (doc.options as ConversionOptions) : null,
+    output: doc.output
+      ? {
+          format: "svg",
+          size: doc.output.size,
+          width: doc.output.width,
+          height: doc.output.height,
+        }
+      : null,
+    processingTimeMs: doc.processingTimeMs ?? null,
+    error: doc.error ? { code: doc.error.code, message: doc.error.message } : null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };

@@ -12,12 +12,21 @@ export interface UploadError {
  *   uploading → verifying → uploaded → removing
  *           ↘           ↘
  *            failed       failed
+ *
+ * Once `uploaded`, the conversion job's own state lives in
+ * `conversion.status` (UPLOADED, QUEUED, PROCESSING, …).
  */
 export type UploadStatus =
   | { kind: "rejected"; error: UploadError }
   | { kind: "uploading"; progress: number }
   | { kind: "verifying" }
-  | { kind: "uploaded"; conversion: ConversionDto; removeError?: string }
+  | {
+      kind: "uploaded";
+      /** Latest server snapshot; `conversion.status` is the job state. */
+      conversion: ConversionDto;
+      /** Message from the last failed convert, cancel or remove request. */
+      actionError?: string;
+    }
   | { kind: "removing"; conversion: ConversionDto }
   | { kind: "failed"; error: UploadError };
 

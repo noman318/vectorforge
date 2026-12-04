@@ -7,6 +7,7 @@ import { deleteUploadedConversion, uploadFile } from "@/features/upload/upload.s
 import type { UploadItem } from "@/features/upload/upload.types";
 import { BATCH_LIMIT_ERROR, precheckFile } from "@/features/upload/upload.validation";
 import { countActiveItems, useUploadStore } from "@/features/upload/store/upload.store";
+import { isActiveStatus } from "@/types/conversion";
 
 function startUpload(id: string, file: File) {
   const store = useUploadStore.getState();
@@ -68,11 +69,20 @@ export function useUploadActions() {
 
     switch (item.status.kind) {
       case "uploaded": {
-        store.markRemoving(id);
-        const result = await deleteUploadedConversion(item.status.conversion.id);
-        if (!result.ok) {
-          store.restoreAfterFailedRemoval(id, result.error.message);
-          return;
+        const { conversion } = item.status;
+        // A queued or running job must be cancelled first.
+        if (isActiveStatus(conversion.status)) return;
+
+        // Never converted: delete the upload so it does not linger on the
+        // server. Converted, failed or cancelled items stay in History and
+        // are only removed from this list.
+        if (conversion.status === "UPLOADED") {
+          store.markRemoving(id);
+          const result = await deleteUploadedConversion(conversion.id);
+          if (!result.ok) {
+            store.restoreAfterFailedRemoval(id, result.error.message);
+            return;
+          }
         }
         break;
       }

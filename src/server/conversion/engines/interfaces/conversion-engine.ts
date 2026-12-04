@@ -5,6 +5,16 @@ import type {
   ConversionResult,
 } from "@/types/conversion";
 
+export interface ConversionContext {
+  /**
+   * Private scratch directory for this job. Engines write intermediate and
+   * output files here; the worker deletes it when the job ends.
+   */
+  workspaceDir: string;
+  /** Aborted on cancellation or timeout. Engines must stop promptly. */
+  signal: AbortSignal;
+}
+
 /**
  * Contract implemented by every conversion engine (VTracer, Potrace,
  * Inkscape, native SVG import). The engine registry selects an engine via
@@ -19,5 +29,6 @@ export interface ConversionEngine {
   convert(
     inputPath: string,
     options: ConversionOptions,
+    context: ConversionContext,
   ): Promise<ConversionResult>;
 }

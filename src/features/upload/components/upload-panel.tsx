@@ -1,6 +1,9 @@
 "use client";
 
 import { UPLOAD_LIMITS } from "@/lib/config/limits";
+import { ConversionSettings } from "@/features/conversion/components/conversion-settings";
+import { useConversionActions } from "@/features/conversion/hooks/use-conversion-actions";
+import { useConversionPolling } from "@/features/conversion/hooks/use-conversion-polling";
 import { UploadDropzone } from "@/features/upload/components/upload-dropzone";
 import { UploadItemRow } from "@/features/upload/components/upload-item-row";
 import { useUploadActions } from "@/features/upload/hooks/use-upload-actions";
@@ -13,6 +16,9 @@ import {
 
 export function UploadPanel() {
   const { addFiles, removeFile } = useUploadActions();
+  const { cancel, retry } = useConversionActions();
+  useConversionPolling();
+
   const order = useUploadStore(selectOrder);
   const activeCount = useUploadStore(selectActiveCount);
   const uploadedCount = useUploadStore(selectUploadedCount);
@@ -40,11 +46,19 @@ export function UploadPanel() {
           </header>
           <ul className="divide-y divide-vf-border">
             {order.map((id) => (
-              <UploadItemRow key={id} id={id} onRemove={removeFile} />
+              <UploadItemRow
+                key={id}
+                id={id}
+                onRemove={removeFile}
+                onCancel={cancel}
+                onRetry={retry}
+              />
             ))}
           </ul>
         </section>
       )}
+
+      <ConversionSettings />
     </div>
   );
 }

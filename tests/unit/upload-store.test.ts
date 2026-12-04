@@ -12,6 +12,10 @@ const conversion: ConversionDto = {
   status: "UPLOADED",
   originalFile: { filename: "a.png", format: "png", size: 10, width: 4, height: 3 },
   engine: null,
+  options: null,
+  output: null,
+  processingTimeMs: null,
+  error: null,
   createdAt: "2026-12-04T00:00:00.000Z",
   updatedAt: "2026-12-04T00:00:00.000Z",
 };
@@ -65,7 +69,7 @@ describe("useUploadStore", () => {
     expect(statusOf("a")).toEqual({ kind: "removing", conversion });
 
     store().restoreAfterFailedRemoval("a", "Server error");
-    expect(statusOf("a")).toEqual({ kind: "uploaded", conversion, removeError: "Server error" });
+    expect(statusOf("a")).toEqual({ kind: "uploaded", conversion, actionError: "Server error" });
   });
 
   it("removes items and keeps order consistent", () => {

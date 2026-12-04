@@ -10,9 +10,15 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "worker": "tsx --conditions=react-server --env-file=.env.local src/workers/conversion.worker.ts",
+    "worker:dev": "tsx watch --conditions=react-server --env-file=.env.local src/workers/conversion.worker.ts",
+    "services:up": "docker compose up -d --wait",
+    "services:down": "docker compose down"
   },
   "dependencies": {
+    "bullmq": "^6.7.12",
+    "ioredis": "^6.1.1",
     "lucide-react": "^1.87.0",
     "mongoose": "^9.13.2",
     "next": "16.5.0",
@@ -32,6 +38,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }

@@ -1,5 +1,5 @@
 import { apiError } from "@/server/http/api-response";
-import { deleteUpload, getConversion } from "@/server/uploads/upload.service";
+import { deleteConversion, getConversion } from "@/server/conversions/conversion-records.service";
 
 export async function GET(
   _request: Request,
@@ -19,7 +19,7 @@ export async function GET(
   }
 }
 
-/** Removes an upload that has not started processing. */
+/** Deletes a conversion and its files. Refused while a job is queued or running. */
 export async function DELETE(
   _request: Request,
   ctx: RouteContext<"/api/v1/conversions/[id]">,
@@ -27,7 +27,7 @@ export async function DELETE(
   const { id } = await ctx.params;
 
   try {
-    const result = await deleteUpload(id);
+    const result = await deleteConversion(id);
     switch (result) {
       case "deleted":
         return new Response(null, { status: 204 });
@@ -37,7 +37,7 @@ export async function DELETE(
         return apiError(
           409,
           "NOT_DELETABLE",
-          "Only uploads that have not started processing can be removed.",
+          "Cancel the conversion before deleting it.",
         );
     }
   } catch (error) {

@@ -1,5 +1,4 @@
 import "server-only";
-import mongoose from "mongoose";
 import { toConversionDto } from "@/server/conversions/conversion.dto";
 import { connectToDatabase } from "@/server/database/connection";
 import { ConversionAssetModel } from "@/server/database/models/conversion-asset.model";
@@ -88,43 +87,4 @@ export async function createUpload(input: {
   }
 
   return { ok: true, conversion: toConversionDto(conversion) };
-}
-
-export async function getConversion(id: string): Promise<ConversionDto | null> {
-  if (!mongoose.isValidObjectId(id)) return null;
-
-  await connectToDatabase();
-  const doc = await ConversionModel.findById(id).lean<ConversionDocument>();
-  return doc ? toConversionDto(doc) : null;
-}
-
-export type DeleteUploadResult = "deleted" | "not_found" | "not_deletable";
-
-/**
- * Deletes an upload that has not entered processing, along with its stored
- * files. Conversions in any other status are left untouched.
- */
-export async function deleteUpload(id: string): Promise<DeleteUploadResult> {
-  if (!mongoose.isValidObjectId(id)) return "not_found";
-
-  await connectToDatabase();
-
-  // Atomic: only removes the record while it is still UPLOADED, so a job that
-  // is queued concurrently cannot lose its input file.
-  const deleted = await ConversionModel.findOneAndDelete({
-    _id: id,
-    status: "UPLOADED",
-  }).lean();
-
-  if (!deleted) {
-    const exists = await ConversionModel.exists({ _id: id });
-    return exists ? "not_deletable" : "not_found";
-  }
-
-  const assets = await ConversionAssetModel.find({ conversionId: id }).lean();
-  const storage = getStorage();
-  await Promise.all(assets.map((asset) => storage.delete(asset.storageKey)));
-  await ConversionAssetModel.deleteMany({ conversionId: id });
-
-  return "deleted";
 }

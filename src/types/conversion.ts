@@ -105,9 +105,41 @@ export interface ConversionDto {
     height: number;
   };
   engine: string | null;
+  /** Options the conversion was queued with; null while UPLOADED. */
+  options: ConversionOptions | null;
+  output: {
+    format: "svg";
+    size: number;
+    width: number;
+    height: number;
+  } | null;
+  processingTimeMs: number | null;
+  error: ConversionError | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Statuses during which a job is queued or running and can be cancelled. */
+export const ACTIVE_CONVERSION_STATUSES = [
+  "QUEUED",
+  "PROCESSING",
+  "OPTIMIZING",
+] as const satisfies readonly ConversionStatus[];
+
+export function isActiveStatus(status: ConversionStatus): boolean {
+  return (ACTIVE_CONVERSION_STATUSES as readonly ConversionStatus[]).includes(status);
+}
+
+/** Error codes recorded on a conversion when its job fails. */
+export const CONVERSION_ERROR_CODES = [
+  "ENGINE_UNAVAILABLE",
+  "PROCESSING_TIMEOUT",
+  "INPUT_MISSING",
+  "QUEUE_UNAVAILABLE",
+  "WORKER_FAILURE",
+] as const;
+
+export type ConversionErrorCode = (typeof CONVERSION_ERROR_CODES)[number];
 
 /** Shape of every error response body from `/api/v1`. */
 export interface ApiErrorBody {

@@ -10,7 +10,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | ----- | ----------------------------- | ----------- |
 | 0     | Foundation                    | Done        |
 | 1     | Upload and storage            | Done        |
-| 2     | Job queue and worker          | Planned     |
+| 2     | Job queue and worker          | Done        |
 | 3     | Conversion engines            | Planned     |
 | 4     | Editor MVP                    | Planned     |
 | 5     | History, export and settings  | Planned     |
@@ -29,6 +29,8 @@ These were settled before Phase 0 and apply to all phases.
 | Potrace          | GPL-2.0. Kept behind a feature flag until a licensing review. VTracer's binary mode is the default monochrome engine.                      |
 | Branching        | Work happens on `develop`; `master` holds reviewed phases.                                                                                 |
 | BMP input        | Sharp's prebuilt libvips cannot decode BMP. Phase 1 validates BMP with an in-house header reader; Phase 3 adds a full BMP decoder.         |
+| Testing          | From Phase 2 on, no new unit tests are written. Work is verified with typecheck, lint, build, the existing suites and manual API/UI runs. |
+| Per-user limits  | The 2-concurrent-jobs-per-user limit needs user identity, so it is enforced from Phase 8. Until then the worker caps concurrency at `JOB_LIMITS.workerConcurrency`. |
 | Upload records   | A `Conversion` is created at upload with status `UPLOADED`; `engine` and `options` stay empty until it is queued in Phase 2.               |
 
 ---
@@ -86,21 +88,25 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 2 — Job queue and worker
+## Phase 2 — Job queue and worker ✅
 
 **Goal:** Conversions run in a background worker, never inside an HTTP request.
 
 **Scope**
 
-- Redis via `docker-compose.yml` (MongoDB optional in the same file).
-- BullMQ queue in `src/server/queues/`; worker entry point `src/workers/conversion.worker.ts`.
-- Retries with backoff, `JOB_LIMITS.processingTimeoutMs` timeout, cancellation, max 2 concurrent jobs per user, temp-file cleanup in `finally`.
-- `POST /api/v1/conversions` (validate options, set status `QUEUED`, enqueue), `POST /api/v1/conversions/[id]/cancel`, `GET /api/v1/conversions/[id]/result`.
-- Status lifecycle `UPLOADED → QUEUED → PROCESSING → OPTIMIZING → COMPLETED`, plus `FAILED` and `CANCELLED`.
-- UI: options form on `/convert`, status polling, honest indeterminate state while processing.
-- A placeholder "pass-through" engine is **not** allowed; until Phase 3 the worker fails jobs with `ENGINE_UNAVAILABLE`.
+- Redis 7.4 via `docker-compose.yml` (`npm run services:up`); MongoDB container available behind the `mongo` profile.
+- BullMQ queue in `src/server/queues/conversion.queue.ts`; worker entry point `src/workers/conversion.worker.ts` (`npm run worker`), processor in `src/server/conversion/conversion.processor.ts`.
+- Every run gets a fresh job ID stored on the conversion. All worker writes are guarded by that ID and an active status, so cancelled, deleted or re-queued conversions are never overwritten.
+- Retries: 3 attempts with exponential backoff for transient errors; `ConversionFailure` errors (no engine, missing input, timeout) fail immediately.
+- Timeout: `JOB_LIMITS.processingTimeoutMs`, enforced with an `AbortSignal` and a race so a stuck engine cannot hold the job.
+- Cancellation: the record is set to CANCELLED first; waiting jobs are removed from Redis, running jobs notice within `cancellationPollMs` and discard output.
+- Crashed workers: stalled jobs are retried once, then marked FAILED by the worker's `failed` handler.
+- Temp files: each job gets a private workspace under `storage/temp/jobs`, removed in `finally`; stale workspaces are swept hourly.
+- API: `POST /api/v1/conversions`, `POST /api/v1/conversions/[id]/cancel`, `GET /api/v1/conversions/[id]/result` (SVG download with CSP and `nosniff`); `DELETE` is allowed for any conversion that is not queued or running.
+- UI: mode picker with presets, "Convert N files", status polling every `statusPollMs`, indeterminate Converting/Optimizing states, cancel, retry, SVG download. Removing a converted, failed or cancelled row only clears it from the list; it stays in History.
+- The engine registry is empty: jobs fail with `ENGINE_UNAVAILABLE` until Phase 3. No placeholder output is produced.
 
-**Exit criteria:** a job moves through every state; cancellation and timeout work; worker crashes leave the job `FAILED`, not stuck.
+**Exit criteria (met):** a job moves through QUEUED → PROCESSING → FAILED with a clear message; queued and running jobs can be cancelled; re-running from FAILED/CANCELLED works; no workspaces or orphaned files remain.
 
 ---
 

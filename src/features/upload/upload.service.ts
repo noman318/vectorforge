@@ -1,22 +1,10 @@
 import type { UploadError } from "@/features/upload/upload.types";
-import type { ApiErrorBody, ConversionDto } from "@/types/conversion";
+import { NETWORK_ERROR, readApiError as readError } from "@/lib/api-client";
+import type { ConversionDto } from "@/types/conversion";
 
 export type UploadResult =
   | { ok: true; conversion: ConversionDto }
   | { ok: false; error: UploadError };
-
-const NETWORK_ERROR: UploadError = {
-  code: "NETWORK_ERROR",
-  message: "The upload was interrupted. Check your connection and try again.",
-};
-
-function readError(body: unknown, fallback: string): UploadError {
-  const error = (body as Partial<ApiErrorBody> | null)?.error;
-  if (error && typeof error.code === "string" && typeof error.message === "string") {
-    return error;
-  }
-  return { code: "INTERNAL_ERROR", message: fallback };
-}
 
 export interface UploadRequest {
   promise: Promise<UploadResult>;

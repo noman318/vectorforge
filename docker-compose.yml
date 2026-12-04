@@ -1,0 +1,44 @@
+# Local development services.
+#
+#   docker compose up -d                  # Redis only (uses your local MongoDB)
+#   docker compose --profile mongo up -d  # Redis + MongoDB in containers
+#
+# The MongoDB service is behind a profile because it binds port 27017, which
+# conflicts with a locally installed MongoDB.
+
+name: vectorforge
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    # AOF persistence so queued jobs survive a container restart.
+    # noeviction is required by BullMQ: evicting keys would silently drop jobs.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8.0
+    profiles: ["mongo"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  mongo-data:

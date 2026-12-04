@@ -7,7 +7,8 @@ The product specification and coding rules live in [`Claude.md`](./Claude.md). R
 ## Requirements
 
 - Node.js 24
-- MongoDB and Redis (needed from Phase 1 onwards)
+- MongoDB (local install, or the `mongo` profile in `docker-compose.yml`)
+- Docker (for Redis)
 
 ## Setup
 
@@ -15,7 +16,9 @@ The product specification and coding rules live in [`Claude.md`](./Claude.md). R
 npm install
 cp .env.example .env.local   # then edit values
 npx playwright install chromium   # once, for e2e tests
-npm run dev
+npm run services:up               # start Redis in Docker
+npm run dev                       # web app
+npm run worker                    # conversion worker, in a second terminal
 ```
 
 Open http://localhost:3000.
@@ -30,6 +33,9 @@ Open http://localhost:3000.
 | `npm run typecheck` | TypeScript check without emit    |
 | `npm test`          | Unit tests (Vitest)              |
 | `npm run test:e2e`  | End-to-end tests (Playwright)    |
+| `npm run worker`    | Run the conversion worker        |
+| `npm run worker:dev` | Worker with restart on change   |
+| `npm run services:up` / `services:down` | Start / stop Docker services |
 
 ## Layout
 
@@ -40,6 +46,8 @@ src/features     feature-specific UI and hooks
 src/lib          code shared by client and server (config, validation)
 src/server       server-only code (database, storage, conversion engines)
 src/store        global Zustand stores
+src/workers      background worker entry points
+docs/PHASES.md   delivery plan and status
 src/types        shared domain types
 tests/           unit, integration and e2e tests
 ```

@@ -1,14 +1,102 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
+import type { ReactNode } from "react";
+import { Ban, Clock, Download, Loader2, RotateCcw, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
+import { conversionResultUrl } from "@/features/conversion/conversion.service";
 import { localFiles } from "@/features/upload/upload.files";
 import type { UploadItem } from "@/features/upload/upload.types";
 import { selectItem, useUploadStore } from "@/features/upload/store/upload.store";
+import { isActiveStatus, type ConversionDto } from "@/types/conversion";
 
 interface UploadItemRowProps {
   id: string;
   onRemove: (id: string) => void;
+  onCancel: (id: string) => void;
+  onRetry: (id: string) => void;
+}
+
+const iconButtonClass =
+  "flex size-8 shrink-0 items-center justify-center rounded-vf-sm text-vf-text-secondary transition-colors hover:bg-vf-surface-muted hover:text-vf-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent active:bg-vf-surface-inset disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+
+function Busy({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-vf-text-secondary">
+      <Loader2 aria-hidden className="size-3 animate-spin" />
+      {children}
+    </span>
+  );
+}
+
+function Dimensions({ conversion }: { conversion: ConversionDto }) {
+  const { width, height, format } = conversion.originalFile;
+  return (
+    <>
+      <span className="font-mono tabular-nums">
+        {width} × {height} px
+      </span>
+      {" · "}
+      {format.toUpperCase()}
+    </>
+  );
+}
+
+function ConversionStatusLine({ conversion }: { conversion: ConversionDto }) {
+  switch (conversion.status) {
+    case "UPLOADED":
+      return (
+        <span className="text-xs text-vf-text-secondary">
+          <span className="text-vf-success">Uploaded</span> · <Dimensions conversion={conversion} />
+        </span>
+      );
+    case "QUEUED":
+      return (
+        <span className="flex items-center gap-1.5 text-xs text-vf-text-secondary">
+          <Clock aria-hidden className="size-3" />
+          Queued
+        </span>
+      );
+    // No progress percentage: engines do not report it, so the state is
+    // shown as indeterminate rather than faked.
+    case "PROCESSING":
+      return <Busy>Converting</Busy>;
+    case "OPTIMIZING":
+      return <Busy>Optimizing SVG</Busy>;
+    case "COMPLETED":
+      return (
+        <span className="text-xs text-vf-text-secondary">
+          <span className="text-vf-success">Converted</span>
+          {conversion.processingTimeMs !== null && (
+            <>
+              {" in "}
+              <span className="font-mono tabular-nums">
+                {(conversion.processingTimeMs / 1000).toFixed(1)} s
+              </span>
+            </>
+          )}
+          {conversion.output && (
+            <>
+              {" · "}
+              <span className="font-mono tabular-nums">{formatBytes(conversion.output.size)}</span>{" "}
+              SVG
+            </>
+          )}
+        </span>
+      );
+    case "FAILED":
+      return (
+        <span className="text-xs text-vf-danger">
+          {conversion.error?.message ?? "The conversion failed."}
+        </span>
+      );
+    case "CANCELLED":
+      return (
+        <span className="flex items-center gap-1.5 text-xs text-vf-text-secondary">
+          <Ban aria-hidden className="size-3" />
+          Cancelled
+        </span>
+      );
+  }
 }
 
 function StatusLine({ item }: { item: UploadItem }) {
@@ -38,52 +126,86 @@ function StatusLine({ item }: { item: UploadItem }) {
       );
     }
     case "verifying":
+      return <Busy>Verifying image</Busy>;
+    case "uploaded":
       return (
-        <span className="flex items-center gap-1.5 text-xs text-vf-text-secondary">
-          <Loader2 aria-hidden className="size-3 animate-spin" />
-          Verifying image
-        </span>
-      );
-    case "uploaded": {
-      const { width, height, format } = status.conversion.originalFile;
-      return (
-        <span className="text-xs text-vf-text-secondary">
-          <span className="text-vf-success">Uploaded</span>
-          {" · "}
-          <span className="font-mono tabular-nums">
-            {width} × {height} px
-          </span>
-          {" · "}
-          {format.toUpperCase()}
-          {status.removeError && (
-            <span className="block text-vf-danger">{status.removeError}</span>
+        <>
+          <ConversionStatusLine conversion={status.conversion} />
+          {status.actionError && (
+            <span className="block text-xs text-vf-danger">{status.actionError}</span>
           )}
-        </span>
+        </>
       );
-    }
     case "removing":
-      return (
-        <span className="flex items-center gap-1.5 text-xs text-vf-text-secondary">
-          <Loader2 aria-hidden className="size-3 animate-spin" />
-          Removing
-        </span>
-      );
+      return <Busy>Removing</Busy>;
     case "rejected":
     case "failed":
       return <span className="text-xs text-vf-danger">{status.error.message}</span>;
   }
 }
 
-export function UploadItemRow({ id, onRemove }: UploadItemRowProps) {
+function RowActions({ item, onRemove, onCancel, onRetry }: { item: UploadItem } & Omit<UploadItemRowProps, "id">) {
+  const { status } = item;
+  const conversion = status.kind === "uploaded" ? status.conversion : null;
+
+  if (conversion && isActiveStatus(conversion.status)) {
+    const label = `Cancel conversion of ${item.name}`;
+    return (
+      <button type="button" onClick={() => onCancel(item.id)} aria-label={label} title={label} className={iconButtonClass}>
+        <Ban aria-hidden className="size-4" />
+      </button>
+    );
+  }
+
+  // Removing during verification or deletion could orphan a server record.
+  const canRemove = status.kind !== "verifying" && status.kind !== "removing";
+  const removeLabel =
+    status.kind === "uploading" ? `Cancel upload of ${item.name}` : `Remove ${item.name}`;
+
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {conversion?.status === "COMPLETED" && (
+        <a
+          href={conversionResultUrl(conversion.id)}
+          download
+          className="flex h-8 items-center gap-1.5 rounded-vf-sm px-2.5 text-sm font-medium text-vf-accent transition-colors hover:bg-vf-accent-soft hover:text-vf-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent"
+        >
+          <Download aria-hidden className="size-4" />
+          SVG
+        </a>
+      )}
+      {(conversion?.status === "FAILED" || conversion?.status === "CANCELLED") &&
+        conversion.options && (
+          <button
+            type="button"
+            onClick={() => onRetry(item.id)}
+            aria-label={`Retry conversion of ${item.name}`}
+            title="Retry with the same settings"
+            className={iconButtonClass}
+          >
+            <RotateCcw aria-hidden className="size-4" />
+          </button>
+        )}
+      <button
+        type="button"
+        onClick={() => onRemove(item.id)}
+        disabled={!canRemove}
+        aria-label={removeLabel}
+        title={removeLabel}
+        className={iconButtonClass}
+      >
+        <X aria-hidden className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+export function UploadItemRow({ id, ...actions }: UploadItemRowProps) {
   const item = useUploadStore(selectItem(id));
   if (!item) return null;
 
   const previewUrl = localFiles.getPreviewUrl(id);
-  const kind = item.status.kind;
-  // Removing during verification or deletion could orphan a server record.
-  const canRemove = kind !== "verifying" && kind !== "removing";
-  const removeLabel = kind === "uploading" ? `Cancel upload of ${item.name}` : `Remove ${item.name}`;
-  const showPreview = kind !== "rejected" && previewUrl;
+  const showPreview = item.status.kind !== "rejected" && previewUrl;
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
@@ -109,16 +231,7 @@ export function UploadItemRow({ id, onRemove }: UploadItemRowProps) {
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onRemove(id)}
-        disabled={!canRemove}
-        aria-label={removeLabel}
-        title={removeLabel}
-        className="flex size-8 shrink-0 items-center justify-center rounded-vf-sm text-vf-text-secondary transition-colors hover:bg-vf-surface-muted hover:text-vf-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent active:bg-vf-surface-inset disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-      >
-        <X aria-hidden className="size-4" />
-      </button>
+      <RowActions item={item} {...actions} />
     </li>
   );
 }

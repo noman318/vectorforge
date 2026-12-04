@@ -64,6 +64,16 @@ const conversionSchema = new Schema(
       ),
     },
 
+    /**
+     * BullMQ job ID of the current run. A new ID is issued each time the
+     * conversion is queued, so a stale job from an earlier run can detect
+     * that it no longer owns the record and exit without writing.
+     */
+    jobId: { type: String, index: true },
+    queuedAt: Date,
+    startedAt: Date,
+    completedAt: Date,
+
     processingTimeMs: Number,
 
     error: {
