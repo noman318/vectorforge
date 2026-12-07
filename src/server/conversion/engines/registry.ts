@@ -1,13 +1,15 @@
 import "server-only";
 import type { ConversionEngine } from "@/server/conversion/engines/interfaces/conversion-engine";
+import { vtracerEngine } from "@/server/conversion/engines/raster/vtracer.engine";
 import type { ConversionMode } from "@/types/conversion";
 
 /**
- * Registered engines in priority order. Empty until Phase 3 adds VTracer
- * (and Potrace behind a flag); until then every job fails honestly with
- * ENGINE_UNAVAILABLE rather than producing fake output.
+ * Registered engines in priority order.
+ *
+ * Monochrome modes also use VTracer (binary mode). Potrace is not registered:
+ * it is GPL-licensed and needs a licensing review before it can ship.
  */
-const ENGINES: readonly ConversionEngine[] = [];
+const ENGINES: readonly ConversionEngine[] = [vtracerEngine];
 
 /** Returns the first engine that supports the input, or null. Never guesses. */
 export function selectEngine(

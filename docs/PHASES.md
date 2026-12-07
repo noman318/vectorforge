@@ -11,7 +11,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 0     | Foundation                    | Done        |
 | 1     | Upload and storage            | Done        |
 | 2     | Job queue and worker          | Done        |
-| 3     | Conversion engines            | Planned     |
+| 3     | Conversion engines            | Done        |
 | 4     | Editor MVP                    | Planned     |
 | 5     | History, export and settings  | Planned     |
 | 6     | Vector document import        | Planned     |
@@ -26,7 +26,8 @@ These were settled before Phase 0 and apply to all phases.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | State management | Zustand only. See `Claude.md` §11 for store conventions and required comments.                                                             |
 | API routes       | `Claude.md` §12 is incomplete; routes follow the §8 project tree under `/api/v1`.                                                          |
-| Potrace          | GPL-2.0. Kept behind a feature flag until a licensing review. VTracer's binary mode is the default monochrome engine.                      |
+| Potrace          | GPL-2.0. Not installed until a licensing review; VTracer's binary mode handles monochrome and sketch. This deviates from the `Claude.md` §7 engine table. |
+| VTracer binding  | `@neplex/vectorizer` 0.1.0, verified on Windows x64 and Linux x64 glibc/musl. Its abort signal is ignored mid-trace, so tracing runs in a killable child process. |
 | Branching        | Work happens on `develop`; `master` holds reviewed phases.                                                                                 |
 | BMP input        | Sharp's prebuilt libvips cannot decode BMP. Phase 1 validates BMP with an in-house header reader; Phase 3 adds a full BMP decoder.         |
 | Testing          | From Phase 2 on, no new unit tests are written. Work is verified with typecheck, lint, build, the existing suites and manual API/UI runs. |
@@ -110,21 +111,24 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 3 — Conversion engines
+## Phase 3 — Conversion engines ✅
 
 **Goal:** Real raster-to-vector conversion producing editable paths.
 
 **Scope**
 
-- Engine registry with explicit selection; never silently fall back to an incompatible engine.
-- BMP pixel decoder feeding Sharp as raw RGBA (Sharp cannot read BMP).
-- Sharp preprocessing: normalisation, resize to engine limits, denoise, background removal, alpha handling.
-- VTracer via `@neplex/vectorizer` — verify on Windows and Linux first; fall back to the `vtracer` CLI if needed.
-- Monochrome: VTracer binary mode by default; Potrace behind `ENABLE_POTRACE`.
-- Post-processing pipeline: SVG validation → sanitisation (scripts, event handlers, external references) → SVGO → storage.
-- Presets for the six modes; advanced settings revealed progressively and filtered by engine.
+- Engine registry (`src/server/conversion/engines/registry.ts`) with explicit selection; jobs fail with `ENGINE_UNAVAILABLE` instead of falling back.
+- VTracer engine (`engines/raster/vtracer.engine.ts`) running in a child process (`vtracer-process.ts`) that is killed on cancel or timeout.
+- Preprocessing (`preprocess/prepare-raster.ts`): decode (BMP via `bmp-decoder.ts`), EXIF orientation, downscale to `TRACE_LIMITS`, median denoise, then
+  - colour modes: optional border flood-fill background removal, palette quantisation to exactly `colorCount` colours;
+  - monochrome modes: flatten on white, threshold.
+- Post-processing (`optimize/finalize-svg.ts`): validation → allowlist sanitiser (`sanitize/svg-sanitizer.ts`) → SVGO `preset-default` multipass → `viewBox` set to the traced size and `width`/`height` to the original image size. Empty results fail with `INVALID_OUTPUT`.
+- Presets tuned per mode; option → VTracer mapping in `vtracer.config.ts`.
+- UI: "Advanced settings" disclosure showing only the controls relevant to the mode (colours or threshold, detail, smoothing, simplification, noise reduction, background removal), reset to preset, result thumbnail, open SVG in a new tab.
 
-**Exit criteria:** fixture images produce SVGs made only of vector elements (no embedded `<image>`); sanitiser has dedicated tests.
+**Not in scope / follow-ups:** corner optimisation, output dimension override and an SVGO on/off toggle (§5.3) are not exposed yet; transparency is preserved automatically rather than configurable.
+
+**Exit criteria (met):** fixtures in every mode produce SVGs made only of vector elements (no `<image>`); hostile SVG input is fully stripped by the sanitiser; cancelling mid-trace kills the engine process and leaves no files behind.
 
 ---
 

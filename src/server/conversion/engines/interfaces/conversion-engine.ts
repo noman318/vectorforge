@@ -1,9 +1,6 @@
 import "server-only";
-import type {
-  ConversionMode,
-  ConversionOptions,
-  ConversionResult,
-} from "@/types/conversion";
+import type { PreparedRaster } from "@/server/conversion/preprocess/prepare-raster";
+import type { ConversionMode, ConversionOptions } from "@/types/conversion";
 
 export interface ConversionContext {
   /**
@@ -13,6 +10,20 @@ export interface ConversionContext {
   workspaceDir: string;
   /** Aborted on cancellation or timeout. Engines must stop promptly. */
   signal: AbortSignal;
+}
+
+/**
+ * What an engine receives. Raster engines get preprocessed pixels; document
+ * engines (Inkscape, Phase 6) will get the original file.
+ */
+export type EngineInput = { kind: "raster"; raster: PreparedRaster };
+
+export interface EngineOutput {
+  /** Raw SVG written by the engine, before sanitisation and optimisation. */
+  svgPath: string;
+  /** Coordinate space of the SVG (the traced pixel dimensions). */
+  width: number;
+  height: number;
 }
 
 /**
@@ -27,8 +38,8 @@ export interface ConversionEngine {
   supports(inputFormat: string, mode: ConversionMode): boolean;
 
   convert(
-    inputPath: string,
+    input: EngineInput,
     options: ConversionOptions,
     context: ConversionContext,
-  ): Promise<ConversionResult>;
+  ): Promise<EngineOutput>;
 }

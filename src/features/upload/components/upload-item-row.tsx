@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Ban, Clock, Download, Loader2, RotateCcw, X } from "lucide-react";
+import { Ban, Clock, Download, ExternalLink, Loader2, RotateCcw, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { conversionResultUrl } from "@/features/conversion/conversion.service";
 import { localFiles } from "@/features/upload/upload.files";
@@ -166,6 +166,18 @@ function RowActions({ item, onRemove, onCancel, onRetry }: { item: UploadItem } 
     <div className="flex shrink-0 items-center gap-1">
       {conversion?.status === "COMPLETED" && (
         <a
+          href={`${conversionResultUrl(conversion.id)}?disposition=inline`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open SVG of ${item.name} in a new tab`}
+          title="Open SVG"
+          className={iconButtonClass}
+        >
+          <ExternalLink aria-hidden className="size-4" />
+        </a>
+      )}
+      {conversion?.status === "COMPLETED" && (
+        <a
           href={conversionResultUrl(conversion.id)}
           download
           className="flex h-8 items-center gap-1.5 rounded-vf-sm px-2.5 text-sm font-medium text-vf-accent transition-colors hover:bg-vf-accent-soft hover:text-vf-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent"
@@ -204,14 +216,21 @@ export function UploadItemRow({ id, ...actions }: UploadItemRowProps) {
   const item = useUploadStore(selectItem(id));
   if (!item) return null;
 
-  const previewUrl = localFiles.getPreviewUrl(id);
+  // Once converted, the thumbnail shows the traced SVG instead of the source.
+  const completed =
+    item.status.kind === "uploaded" && item.status.conversion.status === "COMPLETED"
+      ? item.status.conversion
+      : null;
+  const previewUrl = completed
+    ? `${conversionResultUrl(completed.id)}?disposition=inline`
+    : localFiles.getPreviewUrl(id);
   const showPreview = item.status.kind !== "rejected" && previewUrl;
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-vf-sm border border-vf-border bg-vf-surface-muted">
         {showPreview && (
-          // A blob: URL from the user's own file; next/image cannot optimise it.
+          // A blob: URL or a private API response; next/image cannot optimise either.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={previewUrl} alt="" className="size-full object-contain" />
         )}

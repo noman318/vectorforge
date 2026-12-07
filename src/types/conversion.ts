@@ -17,6 +17,13 @@ export const CONVERSION_MODES = [
 
 export type ConversionMode = (typeof CONVERSION_MODES)[number];
 
+/** Modes traced as black-and-white line art rather than colour regions. */
+export const MONOCHROME_MODES = ["bw", "sketch"] as const satisfies readonly ConversionMode[];
+
+export function isMonochromeMode(mode: ConversionMode): boolean {
+  return (MONOCHROME_MODES as readonly ConversionMode[]).includes(mode);
+}
+
 export const CONVERSION_STATUSES = [
   "UPLOADED",
   "QUEUED",
@@ -133,6 +140,8 @@ export function isActiveStatus(status: ConversionStatus): boolean {
 /** Error codes recorded on a conversion when its job fails. */
 export const CONVERSION_ERROR_CODES = [
   "ENGINE_UNAVAILABLE",
+  "ENGINE_FAILED",
+  "INVALID_OUTPUT",
   "PROCESSING_TIMEOUT",
   "INPUT_MISSING",
   "QUEUE_UNAVAILABLE",

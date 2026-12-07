@@ -1,4 +1,9 @@
-import type { ConversionMode, ConversionOptions } from "@/types/conversion";
+import { OPTION_RANGES } from "@/lib/config/limits";
+import {
+  isMonochromeMode,
+  type ConversionMode,
+  type ConversionOptions,
+} from "@/types/conversion";
 
 export interface ConversionPreset {
   label: string;
@@ -7,28 +12,46 @@ export interface ConversionPreset {
 }
 
 /**
- * Starting options for each mode. Values are initial defaults and will be
- * tuned against real engine output in Phase 3.
+ * Starting options for each mode, tuned against VTracer output. Every
+ * optional field is set so the advanced settings always show a value.
  */
 export const CONVERSION_PRESETS: Record<ConversionMode, ConversionPreset> = {
   logo: {
     label: "Logo",
     description: "Flat colours and crisp edges",
-    options: { mode: "logo", detailLevel: 50, colorCount: 8, smoothing: 70, removeBackground: false },
+    options: {
+      mode: "logo",
+      colorCount: 8,
+      detailLevel: 60,
+      smoothing: 60,
+      pathSimplification: 20,
+      noiseReduction: 0,
+      removeBackground: false,
+    },
   },
   color: {
     label: "Colour",
     description: "General multi-colour tracing",
-    options: { mode: "color", detailLevel: 60, colorCount: 16, smoothing: 50, removeBackground: false },
+    options: {
+      mode: "color",
+      colorCount: 16,
+      detailLevel: 60,
+      smoothing: 50,
+      pathSimplification: 10,
+      noiseReduction: 0,
+      removeBackground: false,
+    },
   },
   illustration: {
     label: "Illustration",
     description: "Detailed artwork with many colours",
     options: {
       mode: "illustration",
-      detailLevel: 80,
       colorCount: 32,
+      detailLevel: 80,
       smoothing: 40,
+      pathSimplification: 0,
+      noiseReduction: 0,
       removeBackground: false,
     },
   },
@@ -37,10 +60,12 @@ export const CONVERSION_PRESETS: Record<ConversionMode, ConversionPreset> = {
     description: "Black and white tracing",
     options: {
       mode: "bw",
-      detailLevel: 60,
       colorCount: 2,
-      smoothing: 60,
       threshold: 128,
+      detailLevel: 60,
+      smoothing: 60,
+      pathSimplification: 10,
+      noiseReduction: 0,
       removeBackground: false,
     },
   },
@@ -49,10 +74,12 @@ export const CONVERSION_PRESETS: Record<ConversionMode, ConversionPreset> = {
     description: "Line art and drawings",
     options: {
       mode: "sketch",
-      detailLevel: 70,
       colorCount: 2,
+      threshold: 170,
+      detailLevel: 75,
       smoothing: 50,
-      threshold: 160,
+      pathSimplification: 0,
+      noiseReduction: 30,
       removeBackground: false,
     },
   },
@@ -61,9 +88,11 @@ export const CONVERSION_PRESETS: Record<ConversionMode, ConversionPreset> = {
     description: "Artistic approximation, not pixel-exact",
     options: {
       mode: "photograph",
-      detailLevel: 70,
-      colorCount: 48,
-      smoothing: 30,
+      colorCount: 32,
+      detailLevel: 50,
+      smoothing: 40,
+      pathSimplification: 20,
+      noiseReduction: 50,
       removeBackground: false,
     },
   },
@@ -78,3 +107,78 @@ export const PRESET_ORDER: readonly ConversionMode[] = [
   "sketch",
   "photograph",
 ];
+
+export type NumericOptionKey =
+  | "colorCount"
+  | "threshold"
+  | "detailLevel"
+  | "smoothing"
+  | "pathSimplification"
+  | "noiseReduction";
+
+export interface NumericControl {
+  key: NumericOptionKey;
+  label: string;
+  hint: string;
+  min: number;
+  max: number;
+}
+
+const CONTROLS: Record<NumericOptionKey, NumericControl> = {
+  colorCount: {
+    key: "colorCount",
+    label: "Colours",
+    hint: "Maximum number of colours in the output",
+    ...OPTION_RANGES.colorCount,
+  },
+  threshold: {
+    key: "threshold",
+    label: "Threshold",
+    hint: "Pixels darker than this become black",
+    ...OPTION_RANGES.threshold,
+  },
+  detailLevel: {
+    key: "detailLevel",
+    label: "Detail",
+    hint: "Higher keeps smaller shapes",
+    ...OPTION_RANGES.detailLevel,
+  },
+  smoothing: {
+    key: "smoothing",
+    label: "Smoothing",
+    hint: "Higher rounds corners into curves",
+    ...OPTION_RANGES.smoothing,
+  },
+  pathSimplification: {
+    key: "pathSimplification",
+    label: "Simplification",
+    hint: "Higher produces fewer, simpler paths",
+    ...OPTION_RANGES.pathSimplification,
+  },
+  noiseReduction: {
+    key: "noiseReduction",
+    label: "Noise reduction",
+    hint: "Smooths grain and JPEG artefacts before tracing",
+    ...OPTION_RANGES.noiseReduction,
+  },
+};
+
+/**
+ * Advanced controls relevant to a mode. Monochrome modes use a threshold
+ * instead of a colour count and have no background to remove (only dark
+ * pixels are traced).
+ */
+export function controlsForMode(mode: ConversionMode): {
+  numeric: readonly NumericControl[];
+  removeBackground: boolean;
+} {
+  const shared = [
+    CONTROLS.detailLevel,
+    CONTROLS.smoothing,
+    CONTROLS.pathSimplification,
+    CONTROLS.noiseReduction,
+  ];
+  return isMonochromeMode(mode)
+    ? { numeric: [CONTROLS.threshold, ...shared], removeBackground: false }
+    : { numeric: [CONTROLS.colorCount, ...shared], removeBackground: true };
+}

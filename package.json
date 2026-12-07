@@ -17,6 +17,7 @@
     "services:down": "docker compose down"
   },
   "dependencies": {
+    "@neplex/vectorizer": "^0.1.0",
     "bullmq": "^6.7.12",
     "ioredis": "^6.1.1",
     "lucide-react": "^1.87.0",
@@ -26,6 +27,7 @@
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "sharp": "^0.35.6",
+    "svgo": "^4.1.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },

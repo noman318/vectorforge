@@ -25,6 +25,10 @@ export interface BmpHeader {
   pixelDataOffset: number;
   /** Bytes per row including padding to a 4-byte boundary. */
   rowStride: number;
+  /** Size of the info header; the colour table follows it. */
+  infoHeaderSize: number;
+  /** Colour table entries for 1/4/8-bit images (0 means 2^bitsPerPixel). */
+  colorsUsed: number;
 }
 
 const FILE_HEADER_SIZE = 14;
@@ -97,5 +101,7 @@ export function readBmpHeader(buffer: Buffer): BmpHeader {
     compression,
     pixelDataOffset,
     rowStride,
+    infoHeaderSize,
+    colorsUsed: buffer.readUInt32LE(46),
   };
 }

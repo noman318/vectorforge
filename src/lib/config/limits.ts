@@ -31,6 +31,17 @@ export const JOB_LIMITS = {
   statusPollMs: 1_500,
 } as const;
 
+/**
+ * Tracing budget. Images larger than this are downscaled before tracing and
+ * the SVG is scaled back to the original dimensions with `viewBox`, so
+ * output size is preserved while trace time stays bounded.
+ */
+export const TRACE_LIMITS = {
+  maxPixels: 4_000_000,
+  /** Photographs produce far more regions per pixel than flat artwork. */
+  photographMaxPixels: 2_000_000,
+} as const;
+
 /** Inclusive numeric ranges for conversion options. */
 export const OPTION_RANGES = {
   detailLevel: { min: 0, max: 100 },

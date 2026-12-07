@@ -1,6 +1,10 @@
 import "server-only";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { ConversionFailure } from "@/server/conversion/conversion-failure";
 import { selectEngine } from "@/server/conversion/engines/registry";
+import { finalizeSvg } from "@/server/conversion/optimize/finalize-svg";
+import { prepareRaster } from "@/server/conversion/preprocess/prepare-raster";
 import type { ConversionMode, ConversionOptions, ConversionResult } from "@/types/conversion";
 
 export interface PipelineInput {
@@ -28,27 +32,56 @@ const MODE_LABELS: Record<ConversionMode, string> = {
 };
 
 /**
- * Runs one conversion: engine selection → tracing → post-processing.
- *
- * Post-processing (SVG validation, sanitisation, SVGO) is added in Phase 3
- * together with the first engine.
+ * Runs one conversion:
+ *   engine selection → Sharp preprocessing → tracing →
+ *   validation → sanitisation → SVGO optimisation → output file
  */
 export async function runConversionPipeline(input: PipelineInput): Promise<PipelineOutput> {
-  const engine = selectEngine(input.inputFormat, input.options.mode);
+  const { options, signal, workspaceDir } = input;
+  const startedAt = Date.now();
+
+  const engine = selectEngine(input.inputFormat, options.mode);
   if (!engine) {
     throw new ConversionFailure(
       "ENGINE_UNAVAILABLE",
-      `No conversion engine is installed for ${input.inputFormat.toUpperCase()} images in ${MODE_LABELS[input.options.mode]} mode yet.`,
+      `No conversion engine supports ${input.inputFormat.toUpperCase()} images in ${MODE_LABELS[options.mode]} mode.`,
     );
   }
 
-  const result = await engine.convert(input.inputPath, input.options, {
-    workspaceDir: input.workspaceDir,
-    signal: input.signal,
+  const raster = await prepareRaster({
+    inputPath: input.inputPath,
+    inputFormat: input.inputFormat,
+    options,
+    workspaceDir,
+    signal,
   });
 
-  input.signal.throwIfAborted();
+  const traced = await engine.convert({ kind: "raster", raster }, options, {
+    workspaceDir,
+    signal,
+  });
+
+  signal.throwIfAborted();
   await input.onOptimizing();
 
-  return { engineId: engine.id, result };
+  const { svg } = finalizeSvg(await readFile(traced.svgPath, "utf8"), {
+    viewBoxWidth: traced.width,
+    viewBoxHeight: traced.height,
+    width: raster.originalWidth,
+    height: raster.originalHeight,
+  });
+
+  const outputPath = path.join(workspaceDir, "output.svg");
+  await writeFile(outputPath, svg);
+
+  return {
+    engineId: engine.id,
+    result: {
+      outputPath,
+      format: "svg",
+      width: raster.originalWidth,
+      height: raster.originalHeight,
+      processingTimeMs: Date.now() - startedAt,
+    },
+  };
 }
