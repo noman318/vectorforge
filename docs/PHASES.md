@@ -17,6 +17,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 6     | Vector document import        | Done        |
 | 7     | Advanced editor               | Done        |
 | 8     | Figma, hardening and launch   | Done        |
+| 9     | Onboarding and documentation  | Planned     |
 
 ## Decisions
 
@@ -234,3 +235,119 @@ These were settled before Phase 0 and apply to all phases.
 - PNG export rendering still runs in the web request (bounded at 4096 px).
 - Run the worker with no outbound network access except MongoDB, Redis and storage; PDF/EPS parsing uses Ghostscript and poppler on untrusted files.
 - Existing conversions from before accounts have no owner and are only reachable by the cleanup job, which removes them when they expire.
+
+---
+
+## Phase 9 — Onboarding walkthrough and project documentation
+
+**Goals:**
+
+1. New users learn what every part of the app does through short guided tours that point at the real controls, can skip or replay them at any time, and are never blocked by them.
+2. A comprehensive PDF documents the product, every technical decision and its reasoning, with up-to-date screenshots of the finished UI.
+
+### Library
+
+| Option | Licence | React 19 | Decision |
+| ------ | ------- | -------- | -------- |
+| `react-joyride` 3.2 | MIT | Yes (peer 16.8–19) | **Use.** Mature, accessible, supports a custom tooltip component so styling stays in Tailwind. |
+| `@reactour/tour` 3.8 | MIT | Yes | Fallback if Joyride causes issues. |
+| `driver.js` 1.14 | MIT | n/a (framework-agnostic) | Lighter alternative; less React-native. |
+| `shepherd.js` 16 | AGPL-3.0 | — | **Rejected:** AGPL is incompatible with a closed commercial product. |
+
+### Tasks
+
+1. **Install and wrap** `react-joyride` in `src/features/onboarding/` (client-only, lazy-loaded so it adds nothing to pages until a tour starts).
+2. **Custom tooltip component** styled with Tailwind tokens (no library CSS): title, body, step counter "2 of 9", Back / Next / Skip tour, close button. Respects `prefers-reduced-motion` (no spotlight animation).
+3. **Stable targets:** add `data-tour="…"` attributes to every control a step points at (never target by class or text).
+4. **Tour state in Zustand** (`src/features/onboarding/store/onboarding.store.ts`, commented per §11): completed/skipped tours per tour ID, persisted with the user preferences; later moved to the user record so it follows the account across devices.
+5. **Triggers:**
+   - Workspace tour starts automatically on the first visit to `/convert` after sign-up.
+   - Editor tour starts on the first time a document opens in the editor.
+   - History and Settings tours start on the first visit to each page (short, 3–4 steps).
+   - Steps whose target is missing (e.g. no uploaded files yet) are skipped automatically, not shown floating.
+6. **Replay:** a "Help" (`?`) button in the sidebar with "Replay workspace tour", "Replay editor tour" and "Keyboard shortcuts"; a "Reset tours" option in Settings.
+7. **Keyboard shortcuts dialog** opened by `?` (Shift + /) listing every shortcut from `use-editor-shortcuts.ts`, so the tour can point to it instead of listing everything.
+8. **Accessibility:** focus moves into the tooltip, Tab cycles within it, Esc closes the tour, Left/Right arrows go back/next, the highlighted control is announced; never traps users who prefer to skip.
+9. **Responsive:** on phones only the short workspace tour runs (upload, convert, download); the editor tour is desktop/tablet only, matching the editor's layout.
+10. **Copy review:** every message below states what the control does and how to use it, in one or two sentences, with shortcuts in brackets.
+11. **E2E tests:** first visit shows the tour; Skip hides it permanently; Replay from Help starts it again; tour never appears for returning users.
+
+### Tour copy
+
+**Workspace tour (`/convert`, first visit)**
+
+| # | Target | Title | Message |
+| - | ------ | ----- | ------- |
+| 1 | — (centred) | Welcome to VectorForge | Turn images into editable SVG vectors, import existing vector files, and refine the result in the editor. This tour takes about a minute; you can replay it from Help at any time. |
+| 2 | Sidebar navigation | Your workspace | **Convert** is where you upload and convert files. **History** lists everything you've converted for 7 days. **Settings** holds your defaults and the Figma connection. |
+| 3 | Drop zone | Add files | Drag files here or use **Choose files**. PNG, JPEG, WebP and BMP are traced into vectors; SVG, PDF, EPS and AI files are imported as vectors directly. Up to 10 files at a time, 25 MB each. |
+| 4 | Import from Figma | Import from Figma | Paste a link to a Figma file or frame to import it as SVG. Connect your Figma account in Settings first. |
+| 5 | Files list | Track every file | Each file shows its upload progress, then its conversion status. Imported documents start converting on their own. |
+| 6 | Conversion mode cards | Choose a mode | Pick the mode that matches your image: **Logo** for flat artwork, **Colour** for general images, **Illustration** for detailed art, **Monochrome** and **Sketch** for black-and-white, **Photograph** for an artistic approximation. |
+| 7 | Advanced settings | Fine-tune the result | Adjust colours, detail, smoothing, simplification and noise reduction, or remove the background. Only settings that apply to the chosen mode are shown. **Reset to preset** undoes your changes. |
+| 8 | Convert button | Convert | Starts converting every uploaded image with the selected mode. You can convert two files at once; others wait in the queue. |
+| 9 | Row actions (first completed row) | Use the result | **Edit** opens the SVG editor, the arrow icon opens the SVG in a new tab, **SVG** downloads it. **Retry** reruns a failed conversion and the ✕ removes a file from this list (it stays in History). |
+| 10 | Help button | Need a hand? | Replay this tour or see all keyboard shortcuts here. |
+
+**Editor tour (first document opened)**
+
+| # | Target | Title | Message |
+| - | ------ | ----- | ------- |
+| 1 | Canvas | Your canvas | Click an object to select it, Shift-click to add more, or drag across empty space to select an area. Drag to move. Scroll to pan, Ctrl/⌘ + scroll to zoom, hold Space to drag the view. |
+| 2 | Tool buttons | Tools | **Select** (V) and **Hand** (H) for moving around; **Rectangle** (R), **Ellipse** (E) and **Line** (L) draw new shapes — hold Shift for squares, circles and 45° lines. |
+| 3 | Undo / Redo | Undo anything | Every change can be undone (Ctrl/⌘ + Z) and redone (Ctrl/⌘ + Shift + Z). |
+| 4 | Zoom controls | Zoom | Zoom in and out, click the percentage for actual size (Shift + 0), or fit the drawing to the screen (Shift + 1). |
+| 5 | Compare button | Before and after | Shows the original image under the vector with a divider you can drag (or move with the arrow keys). Not available for PDF, EPS and AI originals. |
+| 6 | Layers panel | Layers | Every shape in paint order, top first. Click to select, Ctrl/Shift-click for several, double-click to rename. Use the lock to stop a layer being selected on the canvas and the eye to hide it. |
+| 7 | Properties panel | Properties | Change fill, stroke and stroke width for everything selected. **Arrange** changes stacking order, **Group**/**Ungroup** (Ctrl/⌘ + G) combine objects, **Delete** removes them. |
+| 8 | "Edit points" button / a path | Edit points | Double-click a path (or press Enter) to drag its points and curve handles. Select a point and press Delete to remove it; press Esc when you're done. |
+| 9 | Export button | Export | Exports in your default format (Ctrl/⌘ + E). The arrow offers SVG, minified SVG and PNG. Edits are not saved to the server, so export before leaving — we'll warn you if you forget. |
+| 10 | — (centred) | You're ready | Press **?** at any time to see every keyboard shortcut. |
+
+**History tour (first visit)**
+
+| # | Target | Title | Message |
+| - | ------ | ----- | ------- |
+| 1 | Status filters | Find conversions | Filter by status: completed, failed, cancelled, or files that were never converted. |
+| 2 | First row | Conversion details | Shows the original file, mode, output size, any warnings, and when it will be deleted automatically. |
+| 3 | Row actions | Act on a conversion | **Edit** opens it in the editor, the download menu exports SVG, minified SVG or PNG, and the bin deletes it (you'll be asked to confirm). |
+
+**Settings tour (first visit)**
+
+| # | Target | Title | Message |
+| - | ------ | ----- | ------- |
+| 1 | Conversion section | Your defaults | Choose the mode Convert starts with and whether advanced settings open automatically. |
+| 2 | Editor section | Editor preferences | Open documents fitted to the screen or at actual size, and show or hide the transparency checkerboard. |
+| 3 | Export section | Export defaults | Set the format used by the editor's Export button and Ctrl/⌘ + E, and the PNG size. |
+| 4 | Figma section | Connect Figma | Paste a Figma personal access token to import frames by link. It's stored encrypted and you can disconnect at any time. |
+
+### Project documentation (PDF)
+
+A single reference document, `docs/VectorForge-Technical-Overview.pdf`, generated from source so it can be rebuilt whenever the product changes.
+
+**Tasks**
+
+1. **Reproducible screenshots:** a Playwright script (`scripts/capture-screenshots.ts`) that signs up a demo account, uploads fixture images and documents, runs conversions, and captures every screen at desktop (1440×900) and mobile (390×844) sizes into `docs/screenshots/`. No hand-taken screenshots, so they can be regenerated after any UI change.
+2. **Screens to capture:**
+   - Landing page, sign-up and sign-in.
+   - Convert: empty state, files uploading, mode picker, advanced settings, completed rows with warnings, Figma import.
+   - Editor: document loaded, multi-selection, point editing, before/after comparison, export menu, layers and properties panels, mobile view.
+   - History: list with statuses, filters, delete confirmation.
+   - Settings: preferences and Figma connection.
+   - Onboarding tour steps (once Phase 9 tours exist).
+   - Error and empty states (unsupported file, raster-only PDF, nothing to edit).
+3. **Document source:** written in Markdown/HTML under `docs/overview/` and rendered to PDF with Playwright (`page.pdf()`), using the VectorForge theme tokens for typography and colour. A script `npm run docs:pdf` rebuilds it.
+4. **Contents:**
+   1. Product overview — what VectorForge does, supported formats, limits.
+   2. User guide — each screen with screenshots and what every control does (reusing the tour copy).
+   3. Architecture — Next.js app, worker, queues, storage, database; a diagram of the upload → queue → worker → storage flow.
+   4. Technical decisions and reasoning — each choice with the alternatives considered and why, for example: Zustand over Redux; VTracer via `@neplex/vectorizer` in a killable child process; Potrace excluded (GPL); re-encoding uploads; allowlist SVG sanitiser plus DOMPurify; Inkscape + Ghostscript in a separate worker image and queue; Better Auth; Figma personal access tokens encrypted with AES-256-GCM; S3-compatible storage (SeaweedFS for local testing after MinIO images became unavailable); CSP without nonces to keep Cache Components; `react-joyride` for tours (Shepherd excluded, AGPL).
+   5. Security — threat model, ownership checks, rate limits, upload hardening, sanitiser test corpus, headers, container hardening, known gaps before launch.
+   6. Data and API — collections, conversion lifecycle, the `/api/v1` endpoint table, error codes.
+   7. Operations — environment variables, Docker profiles, cleanup and retention, deployment checklist.
+   8. Testing — what is covered by unit and E2E tests and how each phase was verified.
+   9. Known limitations and roadmap.
+5. **Review:** check every screenshot matches the current UI, every decision matches the code, and the PDF is readable (bookmarks for each section, page numbers, legible screenshots).
+
+**Exit criteria:** each tour runs end to end on desktop, the workspace tour on mobile; skip and completion persist; replay works from Help; tooltips are keyboard- and screen-reader-accessible; no tour appears for returning users; E2E tests cover first-run, skip and replay. `npm run docs:pdf` regenerates the screenshots and the PDF from scratch, and the PDF covers every section above with current screenshots.
+
