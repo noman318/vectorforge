@@ -1,3 +1,4 @@
+import { authenticate } from "@/server/auth/session";
 import { getConversionResult } from "@/server/conversions/conversion-records.service";
 import { apiError } from "@/server/http/api-response";
 
@@ -12,10 +13,12 @@ export async function GET(
   request: Request,
   ctx: RouteContext<"/api/v1/conversions/[id]/result">,
 ) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
   const { id } = await ctx.params;
 
   try {
-    const result = await getConversionResult(id);
+    const result = await getConversionResult(id, auth.id);
     if (!result.ok) {
       return result.reason === "not_found"
         ? apiError(404, "NOT_FOUND", "Conversion result not found.")

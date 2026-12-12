@@ -112,6 +112,8 @@ async function prepareUpload(
 export async function createUpload(input: {
   filename: string;
   data: Buffer;
+  /** Owner of the new conversion. */
+  userId: string;
 }): Promise<CreateUploadResult> {
   const prepared = await prepareUpload(input.filename, input.data);
   if (!prepared.ok) return prepared;
@@ -126,6 +128,7 @@ export async function createUpload(input: {
   let conversion: ConversionDocument | undefined;
   try {
     conversion = await ConversionModel.create({
+      userId: input.userId,
       originalFile: {
         filename: sanitizeFilename(input.filename),
         format,
@@ -155,8 +158,8 @@ export async function createUpload(input: {
   if (isDocumentFormat(format)) {
     // A queue failure is recorded on the conversion (FAILED, retryable), so
     // the upload itself still succeeds.
-    await startConversion(conversion._id.toString(), null);
-    const queued = await getConversion(conversion._id.toString());
+    await startConversion(conversion._id.toString(), null, input.userId);
+    const queued = await getConversion(conversion._id.toString(), input.userId);
     if (queued) return { ok: true, conversion: queued };
   }
 

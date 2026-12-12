@@ -1,14 +1,17 @@
+import { authenticate } from "@/server/auth/session";
 import { apiError } from "@/server/http/api-response";
 import { deleteConversion, getConversion } from "@/server/conversions/conversion-records.service";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   ctx: RouteContext<"/api/v1/conversions/[id]">,
 ) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
   const { id } = await ctx.params;
 
   try {
-    const conversion = await getConversion(id);
+    const conversion = await getConversion(id, auth.id);
     if (!conversion) {
       return apiError(404, "NOT_FOUND", "Conversion not found.");
     }
@@ -21,13 +24,15 @@ export async function GET(
 
 /** Deletes a conversion and its files. Refused while a job is queued or running. */
 export async function DELETE(
-  _request: Request,
+  request: Request,
   ctx: RouteContext<"/api/v1/conversions/[id]">,
 ) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
   const { id } = await ctx.params;
 
   try {
-    const result = await deleteConversion(id);
+    const result = await deleteConversion(id, auth.id);
     switch (result) {
       case "deleted":
         return new Response(null, { status: 204 });

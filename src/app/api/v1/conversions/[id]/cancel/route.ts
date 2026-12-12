@@ -1,15 +1,18 @@
+import { authenticate } from "@/server/auth/session";
 import { cancelConversion } from "@/server/conversions/conversion-records.service";
 import { apiError } from "@/server/http/api-response";
 
 /** Cancels a queued or running conversion. */
 export async function POST(
-  _request: Request,
+  request: Request,
   ctx: RouteContext<"/api/v1/conversions/[id]/cancel">,
 ) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
   const { id } = await ctx.params;
 
   try {
-    const result = await cancelConversion(id);
+    const result = await cancelConversion(id, auth.id);
     if (result.ok) return Response.json({ conversion: result.conversion });
 
     return result.reason === "not_found"

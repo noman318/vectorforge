@@ -4,6 +4,7 @@ import { UPLOAD_LIMITS } from "@/lib/config/limits";
 import { ConversionSettings } from "@/features/conversion/components/conversion-settings";
 import { useConversionActions } from "@/features/conversion/hooks/use-conversion-actions";
 import { useConversionPolling } from "@/features/conversion/hooks/use-conversion-polling";
+import { FigmaImport } from "@/features/figma/components/figma-import";
 import { UploadDropzone } from "@/features/upload/components/upload-dropzone";
 import { UploadItemRow } from "@/features/upload/components/upload-item-row";
 import { useUploadActions } from "@/features/upload/hooks/use-upload-actions";
@@ -29,6 +30,7 @@ export function UploadPanel() {
         onFiles={addFiles}
         isFull={activeCount >= UPLOAD_LIMITS.maxBatchSize}
       />
+      <FigmaImport />
 
       {order.length > 0 && (
         <section

@@ -16,7 +16,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 5     | History, export and settings  | Done        |
 | 6     | Vector document import        | Done        |
 | 7     | Advanced editor               | Done        |
-| 8     | Figma, hardening and launch   | Planned     |
+| 8     | Figma, hardening and launch   | Done        |
 
 ## Decisions
 
@@ -33,7 +33,11 @@ These were settled before Phase 0 and apply to all phases.
 | Testing          | From Phase 2 on, no new unit tests are written. Work is verified with typecheck, lint, build, the existing suites and manual API/UI runs. |
 | Upload hardening | Raster uploads are re-encoded from decoded pixels before storage (EXIF/GPS, ICC, comments and appended polyglot payloads are dropped; BMP is stored as PNG). SVG sanitising is allowlist-based (elements, attributes, CSS properties), rejects DTD entities, and was checked against a 35-case attack corpus; the editor runs DOMPurify as a second pass on raw markup. |
 | Document workers | PDF/EPS/AI jobs use a separate `documents` queue served only by workers that find Inkscape at startup (the Docker worker image). EPS is converted to PDF with Ghostscript (`-dSAFER`) first because Inkscape 1.2's EPS importer needs a display. |
-| Per-user limits  | The 2-concurrent-jobs-per-user limit needs user identity, so it is enforced from Phase 8. Until then the worker caps concurrency at `JOB_LIMITS.workerConcurrency`. |
+| Accounts         | Email and password via Better Auth (MongoDB adapter). Sessions are httpOnly cookies; sign-in and sign-up are throttled by Better Auth. Can be extended with OAuth providers later. |
+| Per-user limits  | Enforced since Phase 8: at most 2 queued/running jobs per user, plus per-user rate limits in Redis. |
+| Figma            | Personal access tokens per user, encrypted with AES-256-GCM (`SECRETS_ENCRYPTION_KEY`, user ID bound as AAD). OAuth can replace this without changing the import pipeline. |
+| Production storage | S3-compatible (`STORAGE_DRIVER=s3`): AWS S3, Cloudflare R2, MinIO, SeaweedFS. Bucket must block public access and enable default encryption. |
+| CSP              | Header CSP without nonces (per the Next.js guide) so Cache Components keeps static shells; inline scripts are therefore allowed. |
 | Upload records   | A `Conversion` is created at upload with status `UPLOADED`; `engine` and `options` stay empty until it is queued in Phase 2.               |
 
 ---
@@ -209,12 +213,24 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 8 — Figma, hardening and launch
+## Phase 8 — Figma, hardening and launch ✅
 
 **Scope**
 
-- Figma cloud files through the REST API (local `.fig` files are not supported).
-- Authentication; ownership checks on every conversion route (until then, any client that knows a conversion ID can read or delete it).
-- Rate limiting, security review, CSP.
-- Dockerfiles for web and worker; private object storage.
-- Full e2e coverage of the main flow; marketing pages without fake claims.
+- **Accounts:** `/sign-up`, `/sign-in`, sign-out in the sidebar. `src/proxy.ts` redirects signed-out visitors away from workspace pages (optimistic cookie check); every route handler, page data read and Server Action verifies the session itself.
+- **Ownership:** every conversion query is scoped to the signed-in user (`OwnerId` in `conversion-records.service.ts`); foreign IDs return 404. Only internal cleanup uses system access.
+- **Limits:** 2 concurrent jobs per user (429 `TOO_MANY_JOBS`); Redis fixed-window rate limits for uploads, conversions, exports and Figma imports (429 with `Retry-After`; fails open if Redis is down). Sign-in limited to 5/min and sign-up to 10/hour per client.
+- **Security headers:** CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP, HSTS in production, no `X-Powered-By`. File responses keep their own sandboxing CSP.
+- **Figma:** connect a personal access token in Settings (verified with `/v1/me`, stored encrypted); import a file (first-page frames, up to 10) or a single frame by link from Convert. Frames are rendered by Figma as SVG and go through the normal SVG import (sanitiser, warnings). Download URLs are restricted to Figma image hosts (SSRF guard) and size-capped. Local `.fig` files are rejected with guidance.
+- **Storage:** `S3Storage` alongside local disk; `npm run storage:create-bucket`; SeaweedFS under the `s3` compose profile for local testing.
+- **Docker:** `Dockerfile` (Next.js standalone, ~280 MB) and `Dockerfile.worker` (Inkscape + Ghostscript). The `app` compose profile runs both as non-root with read-only root filesystems, private `/tmp`, all capabilities dropped and `no-new-privileges`.
+- **End-to-end tests:** Playwright starts the dev server and worker, signs up a user through the UI, and covers signed-out protection, sign-in errors, uploads and the full upload → convert → edit → export → history → delete journey (10 tests).
+
+**Verified:** cross-user access (read, original, delete, start, export) returns 404; unauthenticated API 401; workspace redirects; job limit 429; sign-in throttling 429; full flow on S3 storage with objects removed on delete; Figma connect/import/disconnect against a local API mock, including script removal and SSRF blocking; token stored encrypted; containerised web + worker convert end to end.
+
+**Known limits / before going live:**
+- The Figma integration was tested against a mock of the Figma REST API, not the live API; verify with a real token before release.
+- Email verification and password reset need an email provider and are not enabled.
+- PNG export rendering still runs in the web request (bounded at 4096 px).
+- Run the worker with no outbound network access except MongoDB, Redis and storage; PDF/EPS parsing uses Ghostscript and poppler on untrusted files.
+- Existing conversions from before accounts have no owner and are only reachable by the cleanup job, which removes them when they expire.

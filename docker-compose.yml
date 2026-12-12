@@ -1,14 +1,41 @@
-# Local development services.
+# Local services and a production-like stack.
 #
 #   docker compose up -d                   # Redis only (uses your local MongoDB)
 #   docker compose --profile mongo up -d   # Redis + MongoDB in containers
 #   docker compose --profile worker up -d  # + a worker with Inkscape for
-#                                          #   PDF/EPS/AI import
+#                                          #   PDF/EPS/AI import (web app on host)
+#   docker compose --profile s3 up -d      # + S3-compatible storage (SeaweedFS)
+#   docker compose --profile app up -d     # web app + worker, both containerised
+#                                          #   (needs BETTER_AUTH_SECRET set)
 #
 # The MongoDB service is behind a profile because it binds port 27017, which
 # conflicts with a locally installed MongoDB.
 
 name: vectorforge
+
+# Hardening shared by the application containers: non-root user (set in the
+# images), read-only root filesystem with a private /tmp, no Linux
+# capabilities and no privilege escalation.
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=512m
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+
+x-app-environment: &app-environment
+  # The MongoDB on your machine; use mongodb://mongo:27017/vectorforge
+  # together with the `mongo` profile instead.
+  MONGODB_URI: ${APP_MONGODB_URI:-mongodb://host.docker.internal:27017/vectorforge}
+  REDIS_URL: redis://redis:6379
+  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+  SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
 
 services:
   redis:
@@ -41,22 +68,55 @@ services:
       retries: 10
     restart: unless-stopped
 
-  worker:
+  # S3-compatible object storage (SeaweedFS) for testing STORAGE_DRIVER=s3
+  # locally. Credentials come from docker/seaweedfs/s3.json; create the
+  # bucket once with `npm run storage:create-bucket`.
+  s3:
+    image: chrislusf/seaweedfs:3.97
+    profiles: ["s3"]
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json"]
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - s3-data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    restart: unless-stopped
+
+  web:
     build:
       context: .
-      dockerfile: Dockerfile.worker
-    profiles: ["worker"]
+      dockerfile: Dockerfile
+    profiles: ["app"]
+    <<: *hardening
     depends_on:
       redis:
         condition: service_healthy
     environment:
-      # The MongoDB on your machine; use mongodb://mongo:27017/vectorforge
-      # together with the `mongo` profile instead.
-      MONGODB_URI: ${WORKER_MONGODB_URI:-mongodb://host.docker.internal:27017/vectorforge}
-      REDIS_URL: redis://redis:6379
+      <<: *app-environment
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET (32+ random characters)}
+      BETTER_AUTH_URL: ${APP_URL:-http://localhost:3001}
+    ports:
+      - "127.0.0.1:3001:3000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Shares private storage with the web app running on the host.
+    volumes:
+      - ./storage:/app/storage
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    profiles: ["worker", "app"]
+    <<: *hardening
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Shares private storage with the web app (on the host or in `web`).
     volumes:
       - ./storage:/app/storage
     restart: unless-stopped
@@ -64,3 +124,4 @@ services:
 volumes:
   redis-data:
   mongo-data:
+  s3-data:

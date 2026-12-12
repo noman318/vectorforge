@@ -61,7 +61,7 @@ export async function runCleanup(options: { dryRun?: boolean; now?: Date } = {})
   for (const { _id } of expired) {
     if (dryRun) {
       report.expiredConversions++;
-    } else if ((await deleteConversion(_id.toString())) === "deleted") {
+    } else if ((await deleteConversion(_id.toString(), null)) === "deleted") {
       report.expiredConversions++;
     }
   }

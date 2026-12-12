@@ -17,6 +17,7 @@ import {
   useWorkspaceStore,
 } from "@/store/workspace.store";
 import { usePreferencesStore } from "@/store/preferences.store";
+import { AccountMenu } from "@/components/navigation/account-menu";
 
 interface NavItem {
   href: "/convert" | "/history" | "/settings";
@@ -98,6 +99,9 @@ export function WorkspaceSidebar() {
         </Suspense>
       </nav>
 
+      <div className="border-t border-vf-border py-1">
+        <AccountMenu isCollapsed={isCollapsed} />
+      </div>
       <div className="hidden border-t border-vf-border p-2 md:block">
         <button
           type="button"

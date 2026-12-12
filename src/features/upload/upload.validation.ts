@@ -20,6 +20,12 @@ function extensionOf(name: string): string {
  * check against the actual file bytes and is the authority.
  */
 export function precheckFile(file: Pick<File, "name" | "size">): UploadError | null {
+  if (extensionOf(file.name) === "fig") {
+    return {
+      code: "UNSUPPORTED_FORMAT",
+      message: "Local .fig files can't be imported. Use “Import from Figma” with a link to the file instead.",
+    };
+  }
   if (!(ACCEPTED_EXTENSIONS as readonly string[]).includes(extensionOf(file.name))) {
     return {
       code: "UNSUPPORTED_FORMAT",

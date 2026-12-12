@@ -1,8 +1,10 @@
+import { authenticate } from "@/server/auth/session";
 import { z } from "zod";
 import { EXPORT_LIMITS } from "@/lib/config/limits";
 import { sanitizeSvgMarkup, UnsafeSvgError } from "@/server/conversion/sanitize/svg-sanitizer";
 import { getConversionResult } from "@/server/conversions/conversion-records.service";
 import { createExport, ExportError } from "@/server/exports/export.service";
+import { enforceRateLimit } from "@/server/http/rate-limit";
 import { apiError } from "@/server/http/api-response";
 import { EXPORT_FORMATS } from "@/types/export";
 
@@ -29,6 +31,11 @@ function safeFilename(name: string): string {
  * rendered.
  */
 export async function POST(request: Request) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
+  const limited = await enforceRateLimit("exports", auth.id);
+  if (limited) return limited;
+
   const contentLength = Number(request.headers.get("content-length"));
   if (contentLength > EXPORT_LIMITS.maxMarkupBytes + 64 * 1024) {
     return apiError(413, "TOO_LARGE", "The document is too large to export.");
@@ -50,7 +57,7 @@ export async function POST(request: Request) {
     let svg: string;
     let baseName = parsed.data.filename;
     if (source.type === "conversion") {
-      const result = await getConversionResult(source.conversionId);
+      const result = await getConversionResult(source.conversionId, auth.id);
       if (!result.ok) {
         return result.reason === "not_found"
           ? apiError(404, "NOT_FOUND", "Conversion result not found.")

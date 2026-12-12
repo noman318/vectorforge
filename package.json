@@ -15,14 +15,18 @@
     "worker:dev": "tsx watch --conditions=react-server --env-file=.env.local src/workers/conversion.worker.ts",
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
-    "cleanup": "tsx --conditions=react-server --env-file=.env.local scripts/cleanup-files.ts"
+    "cleanup": "tsx --conditions=react-server --env-file=.env.local scripts/cleanup-files.ts",
+    "storage:create-bucket": "tsx --conditions=react-server --env-file=.env.local scripts/create-bucket.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@neplex/vectorizer": "^0.1.0",
+    "better-auth": "^1.7.30",
     "bullmq": "^6.7.12",
     "dompurify": "^3.5.1",
     "ioredis": "^6.1.1",
     "lucide-react": "^1.87.0",
+    "mongodb": "^7.9.1",
     "mongoose": "^9.13.2",
     "next": "16.5.0",
     "react": "19.3.1",

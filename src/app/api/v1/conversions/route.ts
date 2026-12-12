@@ -1,6 +1,8 @@
+import { authenticate } from "@/server/auth/session";
 import { z } from "zod";
 import { conversionOptionsSchema } from "@/lib/validation/conversion-options";
 import { startConversion } from "@/server/conversions/conversion-records.service";
+import { enforceRateLimit } from "@/server/http/rate-limit";
 import { apiError } from "@/server/http/api-response";
 
 const startConversionSchema = z.object({
@@ -11,6 +13,11 @@ const startConversionSchema = z.object({
 
 /** Queues an uploaded file for conversion (raster) or import (vector documents). */
 export async function POST(request: Request) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
+  const limited = await enforceRateLimit("conversions", auth.id);
+  if (limited) return limited;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -24,7 +31,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await startConversion(parsed.data.conversionId, parsed.data.options ?? null);
+    const result = await startConversion(parsed.data.conversionId, parsed.data.options ?? null, auth.id);
     if (result.ok) {
       return Response.json({ conversion: result.conversion }, { status: 202 });
     }
@@ -39,6 +46,12 @@ export async function POST(request: Request) {
         );
       case "options_required":
         return apiError(400, "OPTIONS_REQUIRED", "Conversion options are required for raster images.");
+      case "too_many_jobs":
+        return apiError(
+          429,
+          "TOO_MANY_JOBS",
+          "You already have the maximum number of conversions running. Wait for one to finish.",
+        );
       case "queue_unavailable":
         return apiError(
           503,

@@ -9,6 +9,8 @@ import { CONVERSION_PRESETS } from "@/lib/config/conversion-presets";
 import { formatBytes } from "@/lib/format";
 import { STATUS_DISPLAY } from "@/features/conversion/conversion-status";
 import { HistoryRowActions } from "@/features/history/components/history-row-actions";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/server/auth/session";
 import { listConversions } from "@/server/conversions/conversion-records.service";
 import {
   CONVERSION_STATUSES,
@@ -132,8 +134,10 @@ function HistoryRow({ conversion }: { conversion: ConversionDto }) {
 }
 
 async function HistoryList({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/sign-in?next=/history");
   const query = parseQuery(await searchParams);
-  const { conversions, page, pageCount, total } = await listConversions(query);
+  const { conversions, page, pageCount, total } = await listConversions({ ...query, ownerId: user.id });
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 md:p-6">

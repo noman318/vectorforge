@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FileClock, Loader2 } from "lucide-react";
 import { EmptyState } from "@/components/feedback/empty-state";
 import { EditorWorkspace } from "@/features/editor/components/editor-workspace";
+import { getCurrentUser } from "@/server/auth/session";
 import { getConversion } from "@/server/conversions/conversion-records.service";
 
 export const metadata: Metadata = { title: "Editor" };
 
 async function EditorLoader({ jobId }: { jobId: string }) {
-  const conversion = await getConversion(jobId);
+  const user = await getCurrentUser();
+  if (!user) redirect(`/sign-in?next=${encodeURIComponent(`/editor/${jobId}`)}`);
+  // Another user's conversion is reported exactly like a missing one.
+  const conversion = await getConversion(jobId, user.id);
   if (!conversion) notFound();
 
   if (conversion.status !== "COMPLETED") {

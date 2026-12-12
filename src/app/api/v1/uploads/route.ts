@@ -1,4 +1,6 @@
+import { authenticate } from "@/server/auth/session";
 import { UPLOAD_LIMITS } from "@/lib/config/limits";
+import { enforceRateLimit } from "@/server/http/rate-limit";
 import { apiError } from "@/server/http/api-response";
 import { createUpload } from "@/server/uploads/upload.service";
 import type { UploadErrorCode } from "@/types/conversion";
@@ -22,6 +24,11 @@ const ERROR_STATUS: Record<UploadErrorCode, number> = {
  * progress and result.
  */
 export async function POST(request: Request) {
+  const auth = await authenticate(request);
+  if (auth instanceof Response) return auth;
+  const limited = await enforceRateLimit("uploads", auth.id);
+  if (limited) return limited;
+
   const contentLength = Number(request.headers.get("content-length"));
   if (contentLength > UPLOAD_LIMITS.maxFileSizeBytes + MULTIPART_OVERHEAD_BYTES) {
     return apiError(413, "FILE_TOO_LARGE", "The file exceeds the upload size limit.");
@@ -46,6 +53,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await createUpload({
+      userId: auth.id,
       filename: file.name,
       data: Buffer.from(await file.arrayBuffer()),
     });

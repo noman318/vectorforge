@@ -58,6 +58,17 @@ export const DOCUMENT_LIMITS = {
   maxSvgBytes: 10 * MB,
 } as const;
 
+/**
+ * Per-user request budgets for the API, as fixed windows. Generous enough
+ * for real use; they exist to stop runaway scripts and abuse.
+ */
+export const RATE_LIMITS = {
+  uploads: { max: 120, windowSeconds: 3600 },
+  conversions: { max: 120, windowSeconds: 3600 },
+  exports: { max: 240, windowSeconds: 3600 },
+  figmaImports: { max: 30, windowSeconds: 3600 },
+} as const;
+
 /** Limits for `POST /api/v1/exports`. */
 export const EXPORT_LIMITS = {
   /** Largest edited SVG accepted for export. */

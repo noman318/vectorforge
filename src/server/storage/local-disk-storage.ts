@@ -23,6 +23,11 @@ export class InvalidStorageKeyError extends Error {
   }
 }
 
+/** Throws unless `key` has the server-generated `<area>/<uuid>.<ext>` shape. */
+export function assertStorageKey(key: string): void {
+  if (!KEY_PATTERN.test(key)) throw new InvalidStorageKeyError(key);
+}
+
 export function createStorageKey(area: StorageArea, extension: string): string {
   return `${area}/${randomUUID()}.${extension.toLowerCase()}`;
 }

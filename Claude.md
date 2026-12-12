@@ -965,9 +965,20 @@ Do not put large file buffers or browser-specific objects into Zustand stores. K
 
 # 12. API Design
 
-Use versioned APIs.
+Use versioned APIs under `/api/v1`. Every endpoint except `/api/auth/*` requires a session and only ever touches the caller's own data; another user's ID behaves exactly like a missing one (404). Errors use `{ "error": { "code", "message" } }`.
 
 | Method | Endpoint | Purpose |
 | ------ | -------- | ------- |
+| `*` | `/api/auth/*` | Sign-up, sign-in, sign-out, session (Better Auth) |
+| `POST` | `/api/v1/uploads` | Upload one file (multipart `file`). Raster images wait for options; SVG/PDF/EPS/AI are queued for import immediately |
+| `POST` | `/api/v1/conversions` | Queue a conversion `{ conversionId, options? }` (options required for raster images) |
+| `GET` | `/api/v1/conversions/[id]` | Conversion status and metadata |
+| `DELETE` | `/api/v1/conversions/[id]` | Delete a conversion and its files (not while queued or running) |
+| `POST` | `/api/v1/conversions/[id]/cancel` | Cancel a queued or running conversion |
+| `GET` | `/api/v1/conversions/[id]/result` | Download the SVG (`?disposition=inline` to view) |
+| `GET` | `/api/v1/conversions/[id]/original` | The stored original, for before/after comparison |
+| `POST` | `/api/v1/exports` | Export a conversion or editor markup as SVG, minified SVG or PNG |
+| `GET` / `POST` / `DELETE` | `/api/v1/integrations/figma` | Figma connection status / connect with a personal access token / disconnect |
+| `POST` | `/api/v1/integrations/figma/import` | Import frames from a Figma file or frame link |
 
-|
+Uploads, conversions, exports and Figma imports are rate-limited per user (`RATE_LIMITS`); a user may have at most `JOB_LIMITS.maxConcurrentJobsPerUser` jobs queued or running.

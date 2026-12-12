@@ -8,13 +8,13 @@ The product specification and coding rules live in [`Claude.md`](./Claude.md). R
 
 - Node.js 24
 - MongoDB (local install, or the `mongo` profile in `docker-compose.yml`)
-- Docker (for Redis)
+- Docker (for Redis, and optionally the worker, S3 storage and the full stack)
 
 ## Setup
 
 ```bash
 npm install
-cp .env.example .env.local   # then edit values
+cp .env.example .env.local   # then set BETTER_AUTH_SECRET and SECRETS_ENCRYPTION_KEY
 npx playwright install chromium   # once, for e2e tests
 npm run services:up               # start Redis in Docker
 npm run dev                       # web app
@@ -31,7 +31,25 @@ docker compose --profile worker up -d --build
 The host worker (`npm run worker`) detects whether Inkscape is installed and
 leaves document imports to a capable worker if it is not.
 
-Open http://localhost:3000.
+Open http://localhost:3000 and create an account. All conversions are private to
+the account that created them.
+
+### Optional
+
+- **Figma import:** set `SECRETS_ENCRYPTION_KEY`, then connect a Figma personal
+  access token under Settings and use “Import from Figma” on Convert.
+- **S3 storage:** set `STORAGE_DRIVER=s3` and the `S3_*` variables (see
+  `.env.example`). For local testing: `docker compose --profile s3 up -d`, then
+  `npm run storage:create-bucket`.
+
+### Production-like stack in Docker
+
+```bash
+BETTER_AUTH_SECRET=... docker compose --profile app up -d --build
+```
+
+Runs the web app on http://localhost:3001 and the worker (with Inkscape),
+both hardened (non-root, read-only filesystem, no capabilities).
 
 ## Scripts
 
@@ -47,6 +65,7 @@ Open http://localhost:3000.
 | `npm run worker:dev` | Worker with restart on change   |
 | `npm run services:up` / `services:down` | Start / stop Docker services |
 | `npm run cleanup`   | Remove expired conversions and orphaned files (`-- --dry-run` to preview) |
+| `npm run storage:create-bucket` | Create the S3 bucket for `STORAGE_DRIVER=s3` |
 
 ## Layout
 

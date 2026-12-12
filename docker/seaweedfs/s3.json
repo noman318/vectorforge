@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "vectorforge",
+      "credentials": [{ "accessKey": "vectorforge", "secretKey": "vectorforge-dev-secret" }],
+      "actions": ["Read", "Write", "List", "Tagging", "Admin"]
+    }
+  ]
+}
