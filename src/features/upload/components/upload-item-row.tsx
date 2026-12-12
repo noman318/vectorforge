@@ -2,13 +2,24 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Ban, Clock, Download, ExternalLink, Loader2, PenTool, RotateCcw, X } from "lucide-react";
+import {
+  Ban,
+  Clock,
+  Download,
+  ExternalLink,
+  FileText,
+  Loader2,
+  PenTool,
+  RotateCcw,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { conversionResultUrl } from "@/features/conversion/conversion.service";
 import { localFiles } from "@/features/upload/upload.files";
 import type { UploadItem } from "@/features/upload/upload.types";
 import { selectItem, useUploadStore } from "@/features/upload/store/upload.store";
-import { isActiveStatus, type ConversionDto } from "@/types/conversion";
+import { isActiveStatus, isDocumentFormat, type ConversionDto } from "@/types/conversion";
 
 interface UploadItemRowProps {
   id: string;
@@ -31,10 +42,12 @@ function Busy({ children }: { children: ReactNode }) {
 
 function Dimensions({ conversion }: { conversion: ConversionDto }) {
   const { width, height, format } = conversion.originalFile;
+  // PDF/EPS/AI sizes are only known after import.
+  if (width === null || height === null) return <>{format.toUpperCase()}</>;
   return (
     <>
       <span className="font-mono tabular-nums">
-        {width} × {height} px
+        {Math.round(width)} × {Math.round(height)} px
       </span>
       {" · "}
       {format.toUpperCase()}
@@ -43,6 +56,7 @@ function Dimensions({ conversion }: { conversion: ConversionDto }) {
 }
 
 function ConversionStatusLine({ conversion }: { conversion: ConversionDto }) {
+  const isImport = isDocumentFormat(conversion.originalFile.format);
   switch (conversion.status) {
     case "UPLOADED":
       return (
@@ -60,13 +74,13 @@ function ConversionStatusLine({ conversion }: { conversion: ConversionDto }) {
     // No progress percentage: engines do not report it, so the state is
     // shown as indeterminate rather than faked.
     case "PROCESSING":
-      return <Busy>Converting</Busy>;
+      return <Busy>{isImport ? "Importing" : "Converting"}</Busy>;
     case "OPTIMIZING":
       return <Busy>Optimizing SVG</Busy>;
     case "COMPLETED":
       return (
         <span className="text-xs text-vf-text-secondary">
-          <span className="text-vf-success">Converted</span>
+          <span className="text-vf-success">{isImport ? "Imported" : "Converted"}</span>
           {conversion.processingTimeMs !== null && (
             <>
               {" in "}
@@ -132,6 +146,12 @@ function StatusLine({ item }: { item: UploadItem }) {
       return (
         <>
           <ConversionStatusLine conversion={status.conversion} />
+          {status.conversion.warnings.map((warning) => (
+            <span key={warning} className="mt-0.5 flex items-start gap-1 text-xs text-vf-warning">
+              <TriangleAlert aria-hidden className="mt-0.5 size-3 shrink-0" />
+              {warning}
+            </span>
+          ))}
           {status.actionError && (
             <span className="block text-xs text-vf-danger">{status.actionError}</span>
           )}
@@ -197,7 +217,7 @@ function RowActions({ item, onRemove, onCancel, onRetry }: { item: UploadItem } 
         </a>
       )}
       {(conversion?.status === "FAILED" || conversion?.status === "CANCELLED") &&
-        conversion.options && (
+        (conversion.options || isDocumentFormat(conversion.originalFile.format)) && (
           <button
             type="button"
             onClick={() => onRetry(item.id)}
@@ -234,7 +254,11 @@ export function UploadItemRow({ id, ...actions }: UploadItemRowProps) {
   const previewUrl = completed
     ? `${conversionResultUrl(completed.id)}?disposition=inline`
     : localFiles.getPreviewUrl(id);
-  const showPreview = item.status.kind !== "rejected" && previewUrl;
+  // Browsers cannot preview PDF, EPS or AI in an <img>; show an icon until
+  // the imported SVG is available. (SVG previews are safe: <img> never runs
+  // scripts or loads external resources.)
+  const isUnpreviewable = !completed && /\.(pdf|eps|ai)$/i.test(item.name);
+  const showPreview = item.status.kind !== "rejected" && previewUrl && !isUnpreviewable;
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
@@ -244,6 +268,7 @@ export function UploadItemRow({ id, ...actions }: UploadItemRowProps) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={previewUrl} alt="" className="size-full object-contain" />
         )}
+        {isUnpreviewable && <FileText aria-hidden className="size-5 text-vf-text-tertiary" />}
       </div>
 
       <div className="min-w-0 flex-1">

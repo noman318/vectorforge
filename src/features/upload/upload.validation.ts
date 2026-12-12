@@ -1,11 +1,14 @@
-import { UPLOAD_LIMITS } from "@/lib/config/limits";
+import { DOCUMENT_LIMITS, UPLOAD_LIMITS } from "@/lib/config/limits";
 import { formatBytes } from "@/lib/format";
 import type { UploadError } from "@/features/upload/upload.types";
 
-const ACCEPTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp"] as const;
+const ACCEPTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "svg", "pdf", "eps", "ai"] as const;
 
 /** Value for the file input's `accept` attribute. */
 export const UPLOAD_ACCEPT = ACCEPTED_EXTENSIONS.map((ext) => `.${ext}`).join(",");
+
+export const UNSUPPORTED_MESSAGE =
+  "Unsupported file type. Upload PNG, JPEG, WebP or BMP to convert, or SVG, PDF, EPS or AI to import.";
 
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
@@ -20,11 +23,17 @@ export function precheckFile(file: Pick<File, "name" | "size">): UploadError | n
   if (!(ACCEPTED_EXTENSIONS as readonly string[]).includes(extensionOf(file.name))) {
     return {
       code: "UNSUPPORTED_FORMAT",
-      message: "Unsupported file type. Upload a PNG, JPEG, WebP or BMP image.",
+      message: UNSUPPORTED_MESSAGE,
     };
   }
   if (file.size === 0) {
     return { code: "FILE_EMPTY", message: "The file is empty." };
+  }
+  if (extensionOf(file.name) === "svg" && file.size > DOCUMENT_LIMITS.maxSvgBytes) {
+    return {
+      code: "FILE_TOO_LARGE",
+      message: `SVG files are limited to ${formatBytes(DOCUMENT_LIMITS.maxSvgBytes)}.`,
+    };
   }
   if (file.size > UPLOAD_LIMITS.maxFileSizeBytes) {
     return {

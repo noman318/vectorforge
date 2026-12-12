@@ -3,7 +3,7 @@ import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 import {
   CONVERSION_MODES,
   CONVERSION_STATUSES,
-  RASTER_INPUT_FORMATS,
+  INPUT_FORMATS,
 } from "@/types/conversion";
 
 const conversionSchema = new Schema(
@@ -14,10 +14,11 @@ const conversionSchema = new Schema(
       type: new Schema(
         {
           filename: { type: String, required: true },
-          format: { type: String, enum: RASTER_INPUT_FORMATS, required: true },
+          format: { type: String, enum: INPUT_FORMATS, required: true },
           size: { type: Number, required: true },
-          width: { type: Number, required: true },
-          height: { type: Number, required: true },
+          // Unknown for PDF/EPS/AI until imported.
+          width: Number,
+          height: Number,
         },
         { _id: false },
       ),
@@ -75,6 +76,9 @@ const conversionSchema = new Schema(
     completedAt: Date,
 
     processingTimeMs: Number,
+
+    /** Non-fatal notes shown with the result (removed images, unsafe content). */
+    warnings: { type: [String], default: undefined },
 
     error: {
       type: new Schema(

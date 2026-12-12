@@ -3,23 +3,36 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ConversionFailure } from "@/server/conversion/conversion-failure";
 import { selectEngine } from "@/server/conversion/engines/registry";
-import { finalizeSvg } from "@/server/conversion/optimize/finalize-svg";
+import {
+  describeImportWarnings,
+  finalizeSvg,
+  type FinalizeOptions,
+} from "@/server/conversion/optimize/finalize-svg";
 import { prepareRaster } from "@/server/conversion/preprocess/prepare-raster";
-import type { ConversionMode, ConversionOptions, ConversionResult } from "@/types/conversion";
+import {
+  isDocumentFormat,
+  type ConversionMode,
+  type ConversionOptions,
+  type ConversionResult,
+  type InputFormat,
+} from "@/types/conversion";
 
 export interface PipelineInput {
   inputPath: string;
-  inputFormat: string;
-  options: ConversionOptions;
+  inputFormat: InputFormat;
+  /** Required for raster images; null for document imports. */
+  options: ConversionOptions | null;
   workspaceDir: string;
   signal: AbortSignal;
-  /** Called once tracing is done and post-processing begins. */
+  /** Called once the engine is done and post-processing begins. */
   onOptimizing: () => Promise<void>;
 }
 
 export interface PipelineOutput {
   engineId: string;
   result: ConversionResult;
+  /** Non-fatal notes for the user, e.g. removed embedded images. */
+  warnings: string[];
 }
 
 const MODE_LABELS: Record<ConversionMode, string> = {
@@ -32,56 +45,76 @@ const MODE_LABELS: Record<ConversionMode, string> = {
 };
 
 /**
- * Runs one conversion:
- *   engine selection → Sharp preprocessing → tracing →
- *   validation → sanitisation → SVGO optimisation → output file
+ * Runs one conversion.
+ *
+ *   raster:    Sharp preprocessing → tracing engine
+ *   document:  import engine (SVG passthrough, or Inkscape for PDF/EPS/AI)
+ *
+ * then, for both: validation → sanitisation → SVGO optimisation → output file.
  */
 export async function runConversionPipeline(input: PipelineInput): Promise<PipelineOutput> {
-  const { options, signal, workspaceDir } = input;
+  const { options, signal, workspaceDir, inputFormat } = input;
   const startedAt = Date.now();
+  const isDocument = isDocumentFormat(inputFormat);
 
-  const engine = selectEngine(input.inputFormat, options.mode);
+  if (!isDocument && !options) {
+    throw new ConversionFailure("INVALID_OUTPUT", "Conversion options are missing for this image.");
+  }
+
+  const engine = selectEngine(inputFormat, isDocument ? null : (options?.mode ?? null));
   if (!engine) {
     throw new ConversionFailure(
       "ENGINE_UNAVAILABLE",
-      `No conversion engine supports ${input.inputFormat.toUpperCase()} images in ${MODE_LABELS[options.mode]} mode.`,
+      isDocument
+        ? `No import engine supports ${inputFormat.toUpperCase()} documents.`
+        : `No conversion engine supports ${inputFormat.toUpperCase()} images in ${MODE_LABELS[options!.mode]} mode.`,
     );
   }
 
-  const raster = await prepareRaster({
-    inputPath: input.inputPath,
-    inputFormat: input.inputFormat,
-    options,
-    workspaceDir,
-    signal,
-  });
-
-  const traced = await engine.convert({ kind: "raster", raster }, options, {
-    workspaceDir,
-    signal,
-  });
+  let finalizeOptions: FinalizeOptions;
+  let svgPath: string;
+  if (isDocument) {
+    ({ svgPath } = await engine.convert(
+      { kind: "document", path: input.inputPath, format: inputFormat },
+      null,
+      { workspaceDir, signal },
+    ));
+    finalizeOptions = { kind: "document" };
+  } else {
+    const raster = await prepareRaster({
+      inputPath: input.inputPath,
+      inputFormat,
+      options: options!,
+      workspaceDir,
+      signal,
+    });
+    ({ svgPath } = await engine.convert({ kind: "raster", raster }, options, { workspaceDir, signal }));
+    finalizeOptions = {
+      kind: "traced",
+      viewBoxWidth: raster.width,
+      viewBoxHeight: raster.height,
+      width: raster.originalWidth,
+      height: raster.originalHeight,
+    };
+  }
 
   signal.throwIfAborted();
   await input.onOptimizing();
 
-  const { svg } = finalizeSvg(await readFile(traced.svgPath, "utf8"), {
-    viewBoxWidth: traced.width,
-    viewBoxHeight: traced.height,
-    width: raster.originalWidth,
-    height: raster.originalHeight,
-  });
+  const finalized = finalizeSvg(await readFile(svgPath, "utf8"), finalizeOptions);
 
   const outputPath = path.join(workspaceDir, "output.svg");
-  await writeFile(outputPath, svg);
+  await writeFile(outputPath, finalized.svg);
 
   return {
     engineId: engine.id,
     result: {
       outputPath,
       format: "svg",
-      width: raster.originalWidth,
-      height: raster.originalHeight,
+      width: Math.round(finalized.width),
+      height: Math.round(finalized.height),
       processingTimeMs: Date.now() - startedAt,
     },
+    warnings: isDocument ? describeImportWarnings(finalized.report) : [],
   };
 }

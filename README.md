@@ -21,6 +21,16 @@ npm run dev                       # web app
 npm run worker                    # conversion worker, in a second terminal
 ```
 
+PDF, EPS and AI import needs Inkscape and Ghostscript. The easiest way is the
+containerised worker, which handles every format:
+
+```bash
+docker compose --profile worker up -d --build
+```
+
+The host worker (`npm run worker`) detects whether Inkscape is installed and
+leaves document imports to a capable worker if it is not.
+
 Open http://localhost:3000.
 
 ## Scripts

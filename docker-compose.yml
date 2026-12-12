@@ -1,7 +1,9 @@
 # Local development services.
 #
-#   docker compose up -d                  # Redis only (uses your local MongoDB)
-#   docker compose --profile mongo up -d  # Redis + MongoDB in containers
+#   docker compose up -d                   # Redis only (uses your local MongoDB)
+#   docker compose --profile mongo up -d   # Redis + MongoDB in containers
+#   docker compose --profile worker up -d  # + a worker with Inkscape for
+#                                          #   PDF/EPS/AI import
 #
 # The MongoDB service is behind a profile because it binds port 27017, which
 # conflicts with a locally installed MongoDB.
@@ -37,6 +39,26 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    profiles: ["worker"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      # The MongoDB on your machine; use mongodb://mongo:27017/vectorforge
+      # together with the `mongo` profile instead.
+      MONGODB_URI: ${WORKER_MONGODB_URI:-mongodb://host.docker.internal:27017/vectorforge}
+      REDIS_URL: redis://redis:6379
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Shares private storage with the web app running on the host.
+    volumes:
+      - ./storage:/app/storage
     restart: unless-stopped
 
 volumes:

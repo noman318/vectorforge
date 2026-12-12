@@ -3,16 +3,17 @@ import type { ConversionDto, ConversionOptions } from "@/types/conversion";
 
 const BASE = "/api/v1/conversions";
 
+/** `options` is null for vector/document imports, which take none. */
 export function startConversionRequest(
   conversionId: string,
-  options: ConversionOptions,
+  options: ConversionOptions | null,
 ): Promise<ApiResult<ConversionDto>> {
   return requestConversion(
     BASE,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversionId, options }),
+      body: JSON.stringify(options ? { conversionId, options } : { conversionId }),
     },
     "The conversion could not be started.",
   );

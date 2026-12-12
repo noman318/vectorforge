@@ -14,7 +14,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 3     | Conversion engines            | Done        |
 | 4     | Editor MVP                    | Done        |
 | 5     | History, export and settings  | Done        |
-| 6     | Vector document import        | Planned     |
+| 6     | Vector document import        | Done        |
 | 7     | Advanced editor               | Planned     |
 | 8     | Figma, hardening and launch   | Planned     |
 
@@ -31,6 +31,8 @@ These were settled before Phase 0 and apply to all phases.
 | Branching        | Work happens on `develop`; `master` holds reviewed phases.                                                                                 |
 | BMP input        | Sharp's prebuilt libvips cannot decode BMP. Phase 1 validates BMP with an in-house header reader; Phase 3 adds a full BMP decoder.         |
 | Testing          | From Phase 2 on, no new unit tests are written. Work is verified with typecheck, lint, build, the existing suites and manual API/UI runs. |
+| Upload hardening | Raster uploads are re-encoded from decoded pixels before storage (EXIF/GPS, ICC, comments and appended polyglot payloads are dropped; BMP is stored as PNG). SVG sanitising is allowlist-based (elements, attributes, CSS properties), rejects DTD entities, and was checked against a 35-case attack corpus; the editor runs DOMPurify as a second pass on raw markup. |
+| Document workers | PDF/EPS/AI jobs use a separate `documents` queue served only by workers that find Inkscape at startup (the Docker worker image). EPS is converted to PDF with Ghostscript (`-dSAFER`) first because Inkscape 1.2's EPS importer needs a display. |
 | Per-user limits  | The 2-concurrent-jobs-per-user limit needs user identity, so it is enforced from Phase 8. Until then the worker caps concurrency at `JOB_LIMITS.workerConcurrency`. |
 | Upload records   | A `Conversion` is created at upload with status `UPLOADED`; `engine` and `options` stay empty until it is queued in Phase 2.               |
 
@@ -171,13 +173,22 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 6 — Vector document import
+## Phase 6 — Vector document import ✅
 
 **Scope**
 
-- SVG import through the sanitiser.
-- PDF, EPS and compatible AI import via the Inkscape CLI inside the worker (installed in the worker image, not via npm).
-- Detect embedded raster content and report it instead of passing it off as vectors.
+- **Detection** by content (`server/validation/document-validation.ts`): SVG (after BOM, prolog, comments, DOCTYPE), PDF (`%PDF-`), EPS (`EPSF` header or DOS EPS binary), PDF-compatible AI (PDF content with `.ai` name). Legacy PostScript-only AI and plain PostScript are rejected with instructions. SVG uploads are capped at 10 MB and fully sanitised at upload.
+- **Automatic import:** documents need no options, so their conversion is queued at upload (`engine: svg-import` or `inkscape`). Retry works without options.
+- **SVG import** (`engines/documents/svg-import.engine.ts`): passthrough into post-processing. `<style>` rules are inlined before sanitising so class-based colours (Illustrator, Figma) survive; `<a>` and `<switch>` become groups so wrapped artwork is kept.
+- **PDF / EPS / AI** (`engines/documents/inkscape.engine.ts`): Inkscape CLI, first page only, text converted to paths, preferences isolated per job, killed on cancel/timeout. EPS goes through Ghostscript first.
+- **Sizing:** document mode in `finalizeSvg` keeps the document's own size, converts `mm`/`pt`/`in`… to px and adds a missing viewBox.
+- **Embedded rasters:** removed by the sanitiser, counted, and reported as warnings stored on the conversion (`warnings[]`), shown on Convert and History. Documents with only raster content fail with an explanation.
+- **Docker worker:** `Dockerfile.worker` (Node 24, Inkscape 1.2, Ghostscript 10) and a `worker` compose profile sharing `./storage` with the host. `INKSCAPE_PATH` / `GHOSTSCRIPT_PATH` configure the executables.
+- **UI:** upload accepts SVG/PDF/EPS/AI, "Importing"/"Imported" labels, file icon for formats a browser cannot preview, warnings, editor comparison disabled for PDF/EPS/AI originals.
+
+**Known limits:** only the first PDF page is imported; embedded raster images are dropped rather than traced; Ghostscript and poppler parse untrusted files inside the worker container — run it with no network access and minimal privileges in production (Phase 8).
+
+**Exit criteria (met):** SVG (with styles, switch, links, script, embedded image), PDF, EPS and AI fixtures import to correct vector output; raster-only PDF and legacy AI are rejected with clear messages; worker capability routing verified (host worker without Inkscape never takes document jobs).
 
 ---
 

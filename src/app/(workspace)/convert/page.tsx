@@ -9,7 +9,7 @@ export default function ConvertPage() {
     <>
       <PageHeader
         title="Convert"
-        description="Upload raster images to vectorize"
+        description="Convert images or import vector documents"
       />
       <UploadPanel />
     </>

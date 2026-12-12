@@ -52,6 +52,12 @@ export const RETENTION = {
   orphanFileGraceMs: 60 * 60 * 1000,
 } as const;
 
+/** Limits for vector and document uploads. */
+export const DOCUMENT_LIMITS = {
+  /** SVG is parsed and sanitised in memory, so it gets a lower cap. */
+  maxSvgBytes: 10 * MB,
+} as const;
+
 /** Limits for `POST /api/v1/exports`. */
 export const EXPORT_LIMITS = {
   /** Largest edited SVG accepted for export. */

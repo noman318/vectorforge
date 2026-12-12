@@ -6,7 +6,7 @@ import {
   startConversionRequest,
 } from "@/features/conversion/conversion.service";
 import { useUploadStore } from "@/features/upload/store/upload.store";
-import type { ConversionOptions } from "@/types/conversion";
+import { isDocumentFormat, type ConversionOptions } from "@/types/conversion";
 
 /** Returns the server conversion ID of an uploaded item, or null. */
 function conversionIdOf(itemId: string): string | null {
@@ -16,7 +16,7 @@ function conversionIdOf(itemId: string): string | null {
 
 /** Start, retry and cancel commands for uploaded items on `/convert`. */
 export function useConversionActions() {
-  const start = useCallback(async (itemId: string, options: ConversionOptions) => {
+  const start = useCallback(async (itemId: string, options: ConversionOptions | null) => {
     const conversionId = conversionIdOf(itemId);
     if (!conversionId) return;
 
@@ -34,12 +34,17 @@ export function useConversionActions() {
     [start],
   );
 
-  /** Re-runs a failed or cancelled conversion with its previous options. */
+  /**
+   * Re-runs a failed or cancelled conversion with its previous options.
+   * Document imports have no options and are simply re-queued.
+   */
   const retry = useCallback(
     async (itemId: string) => {
       const status = useUploadStore.getState().items[itemId]?.status;
-      if (status?.kind !== "uploaded" || !status.conversion.options) return;
-      await start(itemId, status.conversion.options);
+      if (status?.kind !== "uploaded") return;
+      const { conversion } = status;
+      if (isDocumentFormat(conversion.originalFile.format)) await start(itemId, null);
+      else if (conversion.options) await start(itemId, conversion.options);
     },
     [start],
   );

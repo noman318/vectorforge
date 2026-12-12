@@ -18,11 +18,15 @@ export const vtracerEngine: ConversionEngine = {
   supports(inputFormat, mode) {
     return (
       (RASTER_INPUT_FORMATS as readonly string[]).includes(inputFormat) &&
+      mode !== null &&
       CONVERSION_MODES.includes(mode)
     );
   },
 
   async convert(input, options, context) {
+    if (input.kind !== "raster" || !options) {
+      throw new Error("VTracer only converts preprocessed raster input.");
+    }
     const { raster } = input;
     const svgPath = path.join(context.workspaceDir, "traced.svg");
 
@@ -35,6 +39,6 @@ export const vtracerEngine: ConversionEngine = {
       signal: context.signal,
     });
 
-    return { svgPath, width: raster.width, height: raster.height };
+    return { svgPath };
   },
 };

@@ -3,7 +3,7 @@ import type { ConversionDocument } from "@/server/database/models/conversion.mod
 import type {
   ConversionDto,
   ConversionOptions,
-  RasterInputFormat,
+  InputFormat,
 } from "@/types/conversion";
 
 /**
@@ -16,10 +16,10 @@ export function toConversionDto(doc: ConversionDocument): ConversionDto {
     status: doc.status,
     originalFile: {
       filename: doc.originalFile.filename,
-      format: doc.originalFile.format as RasterInputFormat,
+      format: doc.originalFile.format as InputFormat,
       size: doc.originalFile.size,
-      width: doc.originalFile.width,
-      height: doc.originalFile.height,
+      width: doc.originalFile.width ?? null,
+      height: doc.originalFile.height ?? null,
     },
     engine: doc.engine ?? null,
     options: doc.options ? (doc.options as ConversionOptions) : null,
@@ -36,5 +36,6 @@ export function toConversionDto(doc: ConversionDocument): ConversionDto {
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
     expiresAt: doc.expiresAt ? doc.expiresAt.toISOString() : null,
+    warnings: doc.warnings ?? [],
   };
 }

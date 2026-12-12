@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, ChevronRight, History, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, History, Loader2, TriangleAlert } from "lucide-react";
 import { PageHeader } from "@/components/common/page-header";
 import { LocalTime } from "@/components/common/local-time";
 import { EmptyState } from "@/components/feedback/empty-state";
@@ -10,7 +10,12 @@ import { formatBytes } from "@/lib/format";
 import { STATUS_DISPLAY } from "@/features/conversion/conversion-status";
 import { HistoryRowActions } from "@/features/history/components/history-row-actions";
 import { listConversions } from "@/server/conversions/conversion-records.service";
-import { CONVERSION_STATUSES, type ConversionDto, type ConversionStatus } from "@/types/conversion";
+import {
+  CONVERSION_STATUSES,
+  isDocumentFormat,
+  type ConversionDto,
+  type ConversionStatus,
+} from "@/types/conversion";
 
 export const metadata: Metadata = { title: "History" };
 
@@ -42,23 +47,37 @@ function historyHref(page: number, status?: ConversionStatus) {
 
 function Thumbnail({ conversion }: { conversion: ConversionDto }) {
   const id = encodeURIComponent(conversion.id);
+  const { format } = conversion.originalFile;
+  // Browsers cannot render PDF, EPS or AI in an <img>.
+  const previewable = conversion.status === "COMPLETED" || !["pdf", "eps", "ai"].includes(format);
   const src =
     conversion.status === "COMPLETED"
       ? `/api/v1/conversions/${id}/result?disposition=inline`
       : `/api/v1/conversions/${id}/original`;
   return (
     <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-vf-sm border border-vf-border bg-vf-surface-muted">
-      {/* Private API responses; next/image cannot optimise them. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" loading="lazy" className="size-full object-contain" />
+      {previewable ? (
+        // Private API responses; next/image cannot optimise them.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" className="size-full object-contain" />
+      ) : (
+        <FileText aria-hidden className="size-5 text-vf-text-tertiary" />
+      )}
     </div>
   );
 }
 
 function HistoryRow({ conversion }: { conversion: ConversionDto }) {
   const status = STATUS_DISPLAY[conversion.status];
-  const { width, height, format, size } = conversion.originalFile;
-  const mode = conversion.options ? CONVERSION_PRESETS[conversion.options.mode].label : null;
+  const { format, size } = conversion.originalFile;
+  // Documents learn their size on import; fall back to the output size.
+  const width = conversion.originalFile.width ?? conversion.output?.width ?? null;
+  const height = conversion.originalFile.height ?? conversion.output?.height ?? null;
+  const mode = isDocumentFormat(format)
+    ? "Import"
+    : conversion.options
+      ? CONVERSION_PRESETS[conversion.options.mode].label
+      : null;
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
@@ -71,10 +90,14 @@ function HistoryRow({ conversion }: { conversion: ConversionDto }) {
           <span className={`shrink-0 text-xs ${status.className}`}>{status.label}</span>
         </div>
         <p className="mt-0.5 text-xs text-vf-text-secondary">
-          <span className="font-mono tabular-nums">
-            {width} × {height} px
-          </span>
-          {" · "}
+          {width !== null && height !== null && (
+            <>
+              <span className="font-mono tabular-nums">
+                {Math.round(width)} × {Math.round(height)} px
+              </span>
+              {" · "}
+            </>
+          )}
           {format.toUpperCase()} <span className="font-mono tabular-nums">{formatBytes(size)}</span>
           {mode && ` · ${mode}`}
           {conversion.output && (
@@ -87,6 +110,12 @@ function HistoryRow({ conversion }: { conversion: ConversionDto }) {
         {conversion.status === "FAILED" && conversion.error && (
           <p className="mt-0.5 text-xs text-vf-danger">{conversion.error.message}</p>
         )}
+        {conversion.warnings.map((warning) => (
+          <p key={warning} className="mt-0.5 flex items-start gap-1 text-xs text-vf-warning">
+            <TriangleAlert aria-hidden className="mt-0.5 size-3 shrink-0" />
+            {warning}
+          </p>
+        ))}
         <p className="mt-0.5 text-xs text-vf-text-tertiary">
           <LocalTime iso={conversion.createdAt} />
           {conversion.expiresAt && (

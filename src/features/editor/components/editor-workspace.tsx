@@ -67,7 +67,12 @@ export function EditorWorkspace({ conversion }: { conversion: ConversionDto }) {
 
   return (
     <div className="flex h-dvh min-w-0 flex-col">
-      <EditorToolbar filename={conversion.originalFile.filename} onExport={exportAs} />
+      <EditorToolbar
+        filename={conversion.originalFile.filename}
+        onExport={exportAs}
+        // Browsers can show raster and SVG originals, but not PDF, EPS or AI.
+        canCompare={!["pdf", "eps", "ai"].includes(conversion.originalFile.format)}
+      />
       {load.kind === "ready" ? (
         <div className="flex min-h-0 flex-1">
           <LayersPanel />

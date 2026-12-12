@@ -28,7 +28,7 @@
 
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
-import type { ConversionDto } from "@/types/conversion";
+import { isDocumentFormat, type ConversionDto } from "@/types/conversion";
 import type { UploadError, UploadItem } from "@/features/upload/upload.types";
 
 interface UploadState {
@@ -323,13 +323,18 @@ export const selectUploadedCount = (state: UploadStore) =>
   }).length;
 
 /**
- * IDs of uploaded items whose conversion can be started with the current
- * settings (status UPLOADED). Returns a new array on every call, so
+ * IDs of uploaded raster items whose conversion can be started with the
+ * current settings (status UPLOADED). Documents are imported automatically
+ * and never need conversion settings. Returns a new array on every call, so
  * components must wrap it in `useShallow` to avoid re-rendering on every
  * store change.
  */
 export const selectStartableIds = (state: UploadStore) =>
   state.order.filter((id) => {
     const status = state.items[id]?.status;
-    return status?.kind === "uploaded" && status.conversion.status === "UPLOADED";
+    return (
+      status?.kind === "uploaded" &&
+      status.conversion.status === "UPLOADED" &&
+      !isDocumentFormat(status.conversion.originalFile.format)
+    );
   });

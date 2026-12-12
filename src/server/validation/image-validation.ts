@@ -50,7 +50,7 @@ export async function validateRasterImage(
   if (!format) {
     return reject(
       "UNSUPPORTED_FORMAT",
-      "Unsupported file type. Upload a PNG, JPEG, WebP or BMP image.",
+      "Unsupported file type. Upload PNG, JPEG, WebP or BMP to convert, or SVG, PDF, EPS or AI to import.",
     );
   }
 

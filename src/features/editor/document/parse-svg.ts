@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import {
   GEOMETRY_ATTRIBUTES,
   SHAPE_TAGS,
@@ -30,6 +31,47 @@ const TAG_LABELS: Record<ShapeTag | "group", string> = {
   polygon: "Polygon",
   group: "Group",
 };
+
+const CAMEL_CASE_TAGS = ["linearGradient", "radialGradient", "clipPath"];
+const CAMEL_CASE_ATTRIBUTES = [
+  "viewBox",
+  "preserveAspectRatio",
+  "gradientUnits",
+  "gradientTransform",
+  "spreadMethod",
+  "clipPathUnits",
+  "maskUnits",
+  "maskContentUnits",
+  "patternUnits",
+  "patternContentUnits",
+  "patternTransform",
+  "pathLength",
+  "textLength",
+  "lengthAdjust",
+];
+
+/**
+ * Second, independent sanitising pass for markup the editor inserts
+ * verbatim (raw nodes). Server output is already sanitised; DOMPurify here
+ * is defence in depth, so a sanitiser bug on one side is not exploitable.
+ */
+export function purifyRawMarkup(markup: string): string {
+  const fragment = DOMPurify.sanitize(`<svg xmlns="${SVG_NS}">${markup}</svg>`, {
+    NAMESPACE: SVG_NS,
+    PARSER_MEDIA_TYPE: "application/xhtml+xml",
+    USE_PROFILES: { svg: true },
+    // XML parsing is case-sensitive but DOMPurify's SVG lists are lowercase,
+    // so camel-case SVG names must be allowed explicitly.
+    ADD_TAGS: CAMEL_CASE_TAGS,
+    ADD_ATTR: CAMEL_CASE_ATTRIBUTES,
+    RETURN_DOM: true,
+  });
+  // The result wraps our <svg> wrapper; keep only what was inside it.
+  const wrapper = fragment?.firstElementChild;
+  if (!wrapper) return "";
+  const serializer = new XMLSerializer();
+  return Array.from(wrapper.childNodes, (node) => serializer.serializeToString(node)).join("");
+}
 
 function isShapeTag(tag: string): tag is ShapeTag {
   return (SHAPE_TAGS as readonly string[]).includes(tag);
@@ -140,7 +182,7 @@ export function parseSvg(markup: string, documentId: string): SVGDocument {
           type: "raw",
           tag,
           name: label(tag, `<${tag}>`),
-          markup: new XMLSerializer().serializeToString(element),
+          markup: purifyRawMarkup(new XMLSerializer().serializeToString(element)),
         });
       }
     }

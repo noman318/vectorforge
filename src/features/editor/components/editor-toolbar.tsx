@@ -75,9 +75,12 @@ const EXPORT_ITEMS = [
 export function EditorToolbar({
   filename,
   onExport,
+  canCompare,
 }: {
   filename: string;
   onExport: (format: ExportFormat) => Promise<ExportResult>;
+  /** False when the original cannot be displayed (PDF, EPS, AI). */
+  canCompare: boolean;
 }) {
   const defaultFormat = usePreferencesStore(selectDefaultExportFormat);
   const [isExporting, setIsExporting] = useState(false);
@@ -183,8 +186,9 @@ export function EditorToolbar({
         </ToolButton>
         <Divider />
         <ToolButton
-          label="Compare with original"
-          pressed={compare}
+          label={canCompare ? "Compare with original" : "Comparison is not available for this file type"}
+          pressed={canCompare && compare}
+          disabled={!canCompare}
           onClick={() => store().setCompare(!compare)}
         >
           <Columns2 aria-hidden className="size-4" />

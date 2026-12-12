@@ -54,6 +54,19 @@ export const RASTER_INPUT_FORMATS = ["png", "jpeg", "webp", "bmp"] as const;
 
 export type RasterInputFormat = (typeof RASTER_INPUT_FORMATS)[number];
 
+/** Vector and document formats imported without tracing. */
+export const DOCUMENT_INPUT_FORMATS = ["svg", "pdf", "eps", "ai"] as const;
+
+export type DocumentInputFormat = (typeof DOCUMENT_INPUT_FORMATS)[number];
+
+export const INPUT_FORMATS = [...RASTER_INPUT_FORMATS, ...DOCUMENT_INPUT_FORMATS] as const;
+
+export type InputFormat = (typeof INPUT_FORMATS)[number];
+
+export function isDocumentFormat(format: string): format is DocumentInputFormat {
+  return (DOCUMENT_INPUT_FORMATS as readonly string[]).includes(format);
+}
+
 export interface ConversionOptions {
   mode: ConversionMode;
   /** 0–100. Higher keeps more small features. */
@@ -106,10 +119,11 @@ export interface ConversionDto {
   status: ConversionStatus;
   originalFile: {
     filename: string;
-    format: RasterInputFormat;
+    format: InputFormat;
     size: number;
-    width: number;
-    height: number;
+    /** Null for documents whose size is only known after import (PDF, EPS, AI). */
+    width: number | null;
+    height: number | null;
   };
   engine: string | null;
   /** Options the conversion was queued with; null while UPLOADED. */
@@ -126,6 +140,8 @@ export interface ConversionDto {
   updatedAt: string;
   /** When the conversion and its files are deleted automatically. */
   expiresAt: string | null;
+  /** Non-fatal notes about the result, e.g. embedded images that were removed. */
+  warnings: string[];
 }
 
 /** Statuses during which a job is queued or running and can be cancelled. */

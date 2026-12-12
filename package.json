@@ -20,6 +20,7 @@
   "dependencies": {
     "@neplex/vectorizer": "^0.1.0",
     "bullmq": "^6.7.12",
+    "dompurify": "^3.5.1",
     "ioredis": "^6.1.1",
     "lucide-react": "^1.87.0",
     "mongoose": "^9.13.2",

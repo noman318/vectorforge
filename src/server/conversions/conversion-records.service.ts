@@ -8,10 +8,15 @@ import {
   ConversionModel,
   type ConversionDocument,
 } from "@/server/database/models/conversion.model";
-import { enqueueConversionJob, removeWaitingJob } from "@/server/queues/conversion.queue";
+import {
+  enqueueConversionJob,
+  queueForFormat,
+  removeWaitingJob,
+} from "@/server/queues/conversion.queue";
 import { getStorage } from "@/server/storage";
 import {
   ACTIVE_CONVERSION_STATUSES,
+  isDocumentFormat,
   type ConversionDto,
   type ConversionOptions,
   type ConversionStatus,
@@ -38,10 +43,14 @@ export async function getConversion(id: string): Promise<ConversionDto | null> {
 
 export type StartConversionResult =
   | { ok: true; conversion: ConversionDto }
-  | { ok: false; reason: "not_found" | "not_startable" | "queue_unavailable" };
+  | {
+      ok: false;
+      reason: "not_found" | "not_startable" | "options_required" | "queue_unavailable";
+    };
 
 /**
- * Queues a conversion with the given options.
+ * Queues a conversion. Raster images need conversion options; vector and
+ * document imports take none (`options` is ignored for them).
  *
  * The status change and the new job ID are written atomically before the
  * job is enqueued, so a worker can never pick up a job whose record does not
@@ -49,17 +58,28 @@ export type StartConversionResult =
  */
 export async function startConversion(
   id: string,
-  options: ConversionOptions,
+  options: ConversionOptions | null,
 ): Promise<StartConversionResult> {
   if (!mongoose.isValidObjectId(id)) return { ok: false, reason: "not_found" };
 
   await connectToDatabase();
-  const jobId = randomUUID();
+  const existing = await ConversionModel.findById(id, { originalFile: 1 }).lean<ConversionDocument>();
+  if (!existing) return { ok: false, reason: "not_found" };
 
+  const format = existing.originalFile.format;
+  const isDocument = isDocumentFormat(format);
+  if (!isDocument && !options) return { ok: false, reason: "options_required" };
+
+  const jobId = randomUUID();
   const queued = await ConversionModel.findOneAndUpdate(
     { _id: id, status: { $in: STARTABLE_STATUSES } },
     {
-      $set: { status: "QUEUED", options, jobId, queuedAt: new Date() },
+      $set: {
+        status: "QUEUED",
+        jobId,
+        queuedAt: new Date(),
+        ...(isDocument ? {} : { options }),
+      },
       // Clear results from any previous run.
       $unset: {
         engine: 1,
@@ -68,6 +88,7 @@ export async function startConversion(
         processingTimeMs: 1,
         startedAt: 1,
         completedAt: 1,
+        warnings: 1,
       },
     },
     { returnDocument: "after" },
@@ -79,7 +100,7 @@ export async function startConversion(
   }
 
   try {
-    await enqueueConversionJob(jobId, { conversionId: id });
+    await enqueueConversionJob(queueForFormat(format), jobId, { conversionId: id });
   } catch (error) {
     console.error("Failed to enqueue conversion", error);
     await ConversionModel.updateOne(
@@ -129,7 +150,7 @@ export async function cancelConversion(id: string): Promise<CancelConversionResu
   }
 
   if (cancelled.jobId) {
-    await removeWaitingJob(cancelled.jobId).catch((error: unknown) => {
+    await removeWaitingJob(queueForFormat(cancelled.originalFile.format), cancelled.jobId).catch((error: unknown) => {
       console.error("Failed to remove cancelled job from queue", error);
     });
   }

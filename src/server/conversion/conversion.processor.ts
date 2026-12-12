@@ -17,8 +17,27 @@ import { createJobWorkspace, removeJobWorkspace } from "@/server/storage/job-wor
 import {
   ACTIVE_CONVERSION_STATUSES,
   type ConversionError,
+  isDocumentFormat,
   type ConversionOptions,
+  type InputFormat,
 } from "@/types/conversion";
+
+/** Raster format of a stored original, keyed by its asset MIME type. */
+const STORED_RASTER_FORMATS: Record<string, InputFormat> = {
+  "image/png": "png",
+  "image/jpeg": "jpeg",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+};
+
+/**
+ * Format of the stored file. Documents are stored as uploaded; raster
+ * uploads are re-encoded, so their stored format can differ (BMP → PNG).
+ */
+function storedFormat(uploaded: InputFormat, mimeType: string): InputFormat {
+  if (isDocumentFormat(uploaded)) return uploaded;
+  return STORED_RASTER_FORMATS[mimeType] ?? uploaded;
+}
 
 /** Abort reason used when the user cancels; distinguishes it from a timeout. */
 class JobCancelled extends Error {
@@ -71,7 +90,13 @@ async function storeOutput(
   conversion: ConversionDocument,
   jobId: string,
   outputPath: string,
-  details: { engineId: string; width: number; height: number; processingTimeMs: number },
+  details: {
+    engineId: string;
+    width: number;
+    height: number;
+    processingTimeMs: number;
+    warnings: string[];
+  },
 ): Promise<void> {
   const svg = await readFile(outputPath);
   const storage = getStorage();
@@ -87,6 +112,7 @@ async function storeOutput(
         engine: details.engineId,
         processingTimeMs: details.processingTimeMs,
         completedAt: new Date(),
+        ...(details.warnings.length > 0 ? { warnings: details.warnings } : {}),
         output: {
           filename: `${baseName}.svg`,
           format: "svg",
@@ -179,11 +205,11 @@ export async function processConversionJob(job: Job<ConversionJobData>): Promise
     );
     await writeFile(inputPath, await getStorage().get(original.storageKey));
 
-    const { engineId, result } = await Promise.race([
+    const { engineId, result, warnings } = await Promise.race([
       runConversionPipeline({
         inputPath,
-        inputFormat: conversion.originalFile.format,
-        options: conversion.options as ConversionOptions,
+        inputFormat: storedFormat(conversion.originalFile.format as InputFormat, original.mimeType),
+        options: (conversion.options as ConversionOptions | undefined) ?? null,
         workspaceDir,
         signal,
         onOptimizing: async () => {
@@ -202,6 +228,7 @@ export async function processConversionJob(job: Job<ConversionJobData>): Promise
       width: result.width,
       height: result.height,
       processingTimeMs: Date.now() - startedAt,
+      warnings,
     });
   } catch (error) {
     const reason: unknown = signal.aborted ? signal.reason : error;

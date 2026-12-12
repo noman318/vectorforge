@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
 const RASTER_FORMATS = ["PNG", "JPEG", "WebP", "BMP"];
-const PLANNED_FORMATS = ["SVG import", "PDF", "EPS", "AI (compatible)", "Figma"];
+const IMPORT_FORMATS = ["SVG", "PDF (first page)", "EPS", "AI (PDF-compatible)"];
+const PLANNED_FORMATS = ["Figma", "GIF", "TIFF", "AVIF", "HEIC"];
 
 export default function HomePage() {
   return (
@@ -28,11 +29,17 @@ export default function HomePage() {
         </Link>
       </div>
 
-      <dl className="mt-12 grid gap-6 border-t border-vf-border pt-6 text-sm sm:grid-cols-2">
+      <dl className="mt-12 grid gap-6 border-t border-vf-border pt-6 text-sm sm:grid-cols-3">
         <div>
-          <dt className="font-medium">Raster input</dt>
+          <dt className="font-medium">Convert</dt>
           <dd className="mt-1 text-vf-text-secondary">
             {RASTER_FORMATS.join(", ")}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-medium">Import</dt>
+          <dd className="mt-1 text-vf-text-secondary">
+            {IMPORT_FORMATS.join(", ")}
           </dd>
         </div>
         <div>

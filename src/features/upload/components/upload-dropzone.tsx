@@ -54,10 +54,10 @@ export function UploadDropzone({ onFiles, isFull }: UploadDropzoneProps) {
     >
       <ImageUp aria-hidden className="mb-3 size-6 text-vf-text-tertiary" />
       <p className="text-sm font-medium">
-        {isDragging ? "Drop to upload" : "Drag images here"}
+        {isDragging ? "Drop to upload" : "Drag files here"}
       </p>
       <p className="mt-1 text-xs text-vf-text-secondary">
-        PNG, JPEG, WebP or BMP · up to{" "}
+        Convert PNG, JPEG, WebP or BMP · import SVG, PDF, EPS or AI · up to{" "}
         <span className="font-mono tabular-nums">
           {formatBytes(UPLOAD_LIMITS.maxFileSizeBytes)}
         </span>{" "}

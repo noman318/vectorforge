@@ -5,10 +5,11 @@ import { apiError } from "@/server/http/api-response";
 
 const startConversionSchema = z.object({
   conversionId: z.string().min(1),
-  options: conversionOptionsSchema,
+  /** Required for raster images; ignored for vector and document imports. */
+  options: conversionOptionsSchema.optional(),
 });
 
-/** Queues an uploaded file for conversion with the given options. */
+/** Queues an uploaded file for conversion (raster) or import (vector documents). */
 export async function POST(request: Request) {
   let body: unknown;
   try {
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await startConversion(parsed.data.conversionId, parsed.data.options);
+    const result = await startConversion(parsed.data.conversionId, parsed.data.options ?? null);
     if (result.ok) {
       return Response.json({ conversion: result.conversion }, { status: 202 });
     }
@@ -36,6 +37,8 @@ export async function POST(request: Request) {
           "NOT_STARTABLE",
           "This conversion is already queued, running or completed.",
         );
+      case "options_required":
+        return apiError(400, "OPTIONS_REQUIRED", "Conversion options are required for raster images.");
       case "queue_unavailable":
         return apiError(
           503,

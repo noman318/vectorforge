@@ -1,0 +1,29 @@
+# Conversion worker with Inkscape (PDF/AI import) and Ghostscript (EPS import).
+#
+#   docker compose --profile worker up -d --build
+#
+# Runs the same TypeScript worker as `npm run worker`. Native modules
+# (sharp, @neplex/vectorizer) are installed for Linux inside the image.
+
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends inkscape ghostscript ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY tsconfig.json ./
+COPY src ./src
+
+# Unprivileged user; storage is mounted at /app/storage.
+RUN mkdir -p /app/storage && chown node:node /app/storage
+USER node
+ENV NODE_ENV=production \
+    HOME=/tmp \
+    STORAGE_ROOT=/app/storage
+
+CMD ["npx", "tsx", "--conditions=react-server", "src/workers/conversion.worker.ts"]
