@@ -101,3 +101,31 @@ export function createSanitizePlugin(report: SanitizeReport): CustomPlugin {
     }),
   };
 }
+
+export class UnsafeSvgError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeSvgError";
+  }
+}
+
+/**
+ * Sanitises SVG markup from an untrusted source (e.g. the editor's export
+ * request) with the same allowlist used for engine output. Does not
+ * optimise; throws `UnsafeSvgError` if the markup is not an SVG document.
+ */
+export async function sanitizeSvgMarkup(markup: string): Promise<{ svg: string; report: SanitizeReport }> {
+  if (!/<svg[\s>]/.test(markup)) throw new UnsafeSvgError("The document is not an SVG.");
+  const { optimize } = await import("svgo");
+  const report: SanitizeReport = { removedElements: new Map(), removedAttributes: 0 };
+  try {
+    const { data } = optimize(markup, {
+      plugins: [createSanitizePlugin(report), "removeDoctype", "removeXMLProcInst", "removeComments"],
+    });
+    if (!data.trimStart().startsWith("<svg")) throw new UnsafeSvgError("The document is not an SVG.");
+    return { svg: data, report };
+  } catch (error) {
+    if (error instanceof UnsafeSvgError) throw error;
+    throw new UnsafeSvgError("The SVG could not be parsed.");
+  }
+}

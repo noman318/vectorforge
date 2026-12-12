@@ -13,7 +13,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /** Runs the shortcut for `event`, returning true if one matched. */
-function handleShortcut(event: KeyboardEvent, onExport: () => void): boolean {
+function handleShortcut(event: KeyboardEvent): boolean {
   const store = useEditorStore.getState();
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
@@ -22,7 +22,6 @@ function handleShortcut(event: KeyboardEvent, onExport: () => void): boolean {
     if (key === "z" && event.shiftKey) store.redo();
     else if (key === "z") store.undo();
     else if (key === "y") store.redo();
-    else if (key === "e") onExport();
     else if (key === "=" || key === "+") store.zoomBy(ZOOM_STEP);
     else if (key === "-") store.zoomBy(1 / ZOOM_STEP);
     else return false;
@@ -91,15 +90,17 @@ function handleShortcut(event: KeyboardEvent, onExport: () => void): boolean {
  *   V, H                                 select / hand tool (hold Space to pan)
  *   + / −, Ctrl/⌘ = / −                  zoom in / out
  *   Shift 1, Shift 0                     fit / actual size
- *   Ctrl/⌘ E                             export SVG
+ *
+ * Ctrl/⌘ E (export) is handled by `EditorToolbar`, which owns the export
+ * progress and error state.
  */
-export function useEditorShortcuts(onExport: () => void) {
+export function useEditorShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
-      if (handleShortcut(event, onExport)) event.preventDefault();
+      if (handleShortcut(event)) event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onExport]);
+  }, []);
 }

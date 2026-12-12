@@ -124,6 +124,8 @@ export interface ConversionDto {
   error: ConversionError | null;
   createdAt: string;
   updatedAt: string;
+  /** When the conversion and its files are deleted automatically. */
+  expiresAt: string | null;
 }
 
 /** Statuses during which a job is queued or running and can be cancelled. */

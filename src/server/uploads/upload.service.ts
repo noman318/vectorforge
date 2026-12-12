@@ -1,4 +1,5 @@
 import "server-only";
+import { RETENTION } from "@/lib/config/limits";
 import { toConversionDto } from "@/server/conversions/conversion.dto";
 import { connectToDatabase } from "@/server/database/connection";
 import { ConversionAssetModel } from "@/server/database/models/conversion-asset.model";
@@ -67,6 +68,7 @@ export async function createUpload(input: {
         height,
       },
       status: "UPLOADED",
+      expiresAt: new Date(Date.now() + RETENTION.conversionTtlMs),
     });
 
     await ConversionAssetModel.create({

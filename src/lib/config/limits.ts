@@ -42,6 +42,24 @@ export const TRACE_LIMITS = {
   photographMaxPixels: 2_000_000,
 } as const;
 
+/**
+ * How long files and records are kept. Expired conversions are removed by
+ * the cleanup service (`npm run cleanup`, and hourly in the worker).
+ */
+export const RETENTION = {
+  conversionTtlMs: 7 * 24 * 60 * 60 * 1000,
+  /** Stored files with no database record are deleted after this age. */
+  orphanFileGraceMs: 60 * 60 * 1000,
+} as const;
+
+/** Limits for `POST /api/v1/exports`. */
+export const EXPORT_LIMITS = {
+  /** Largest edited SVG accepted for export. */
+  maxMarkupBytes: 10 * MB,
+  /** Largest PNG edge, in px. Rendering happens in the request. */
+  maxPngEdgePx: 4096,
+} as const;
+
 /** Inclusive numeric ranges for conversion options. */
 export const OPTION_RANGES = {
   detailLevel: { min: 0, max: 100 },

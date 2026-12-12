@@ -89,10 +89,10 @@ interface EditorState {
   /** Size of the canvas viewport in screen px, reported by the canvas. */
   viewport: { width: number; height: number };
   /**
-   * True after `load` until the first non-empty viewport size arrives, so
-   * the document is fitted once the canvas has been measured.
+   * Initial view still to apply after `load`, waiting for the first
+   * non-empty viewport size; null once applied.
    */
-  pendingFit: boolean;
+  pendingView: "fit" | "actual" | null;
 
   tool: EditorTool;
 
@@ -101,8 +101,16 @@ interface EditorState {
 }
 
 interface EditorActions {
-  /** Replaces the document, clears selection and history, and schedules a fit. */
-  load: (document: SVGDocument, source: EditorState["source"]) => void;
+  /**
+   * Replaces the document and clears selection and history. The view starts
+   * fitted to the viewport, or at 100% with `initialZoom: "actual"`; if the
+   * canvas has not been measured yet, this is applied once it is.
+   */
+  load: (
+    document: SVGDocument,
+    source: EditorState["source"],
+    options?: { initialZoom?: "fit" | "actual" },
+  ) => void;
 
   /**
    * Applies a command and records it for undo. Clears the redo stack.
@@ -140,7 +148,7 @@ interface EditorActions {
   /** Sets zoom to 1 (one screen px per document px), centred. */
   actualSize: () => void;
 
-  /** Records the canvas size; runs a pending fit when it first becomes non-zero. */
+  /** Records the canvas size; applies a pending initial view once it is non-zero. */
   setViewport: (size: { width: number; height: number }) => void;
 
   setCompare: (compare: boolean) => void;
@@ -165,7 +173,7 @@ const initialState: EditorState = {
   zoom: 1,
   pan: { x: 0, y: 0 },
   viewport: { width: 0, height: 0 },
-  pendingFit: false,
+  pendingView: null,
   tool: "select",
   compare: false,
 };
@@ -204,14 +212,15 @@ export const useEditorStore = create<EditorStore>()(
     (set, get) => ({
       ...initialState,
 
-      load: (document, source) =>
+      load: (document, source, options = {}) =>
         set(
           (state) => {
+            const view = options.initialZoom ?? "fit";
             const next: EditorState = { ...initialState, viewport: state.viewport, document, source };
             const measured = state.viewport.width > 0 && state.viewport.height > 0;
             return measured
-              ? { ...next, ...centred(next, fitZoom(next)) }
-              : { ...next, pendingFit: true };
+              ? { ...next, ...centred(next, view === "fit" ? fitZoom(next) : 1) }
+              : { ...next, pendingView: view };
           },
           undefined,
           "editor/load",
@@ -333,8 +342,9 @@ export const useEditorStore = create<EditorStore>()(
         set(
           (state) => {
             const next = { ...state, viewport };
-            if (state.pendingFit && viewport.width > 0 && viewport.height > 0 && state.document) {
-              return { viewport, pendingFit: false, ...centred(next, fitZoom(next)) };
+            if (state.pendingView && viewport.width > 0 && viewport.height > 0 && state.document) {
+              const zoom = state.pendingView === "fit" ? fitZoom(next) : 1;
+              return { viewport, pendingView: null, ...centred(next, zoom) };
             }
             return { viewport };
           },

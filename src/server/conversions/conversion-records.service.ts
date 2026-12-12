@@ -205,3 +205,32 @@ export async function getConversionOriginal(
 
   return { ok: true, data: await getStorage().get(asset.storageKey), mimeType: asset.mimeType };
 }
+
+export const HISTORY_PAGE_SIZE = 20;
+
+export interface ConversionPage {
+  conversions: ConversionDto[];
+  page: number;
+  pageCount: number;
+  total: number;
+}
+
+/** Newest-first page of conversions, optionally filtered by status. */
+export async function listConversions(input: {
+  page: number;
+  status?: ConversionStatus;
+}): Promise<ConversionPage> {
+  await connectToDatabase();
+  const filter = input.status ? { status: input.status } : {};
+  const total = await ConversionModel.countDocuments(filter);
+  const pageCount = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
+  const page = Math.min(Math.max(1, input.page), pageCount);
+
+  const docs = await ConversionModel.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((page - 1) * HISTORY_PAGE_SIZE)
+    .limit(HISTORY_PAGE_SIZE)
+    .lean<ConversionDocument[]>();
+
+  return { conversions: docs.map(toConversionDto), page, pageCount, total };
+}

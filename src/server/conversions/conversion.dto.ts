@@ -35,5 +35,6 @@ export function toConversionDto(doc: ConversionDocument): ConversionDto {
     error: doc.error ? { code: doc.error.code, message: doc.error.message } : null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
+    expiresAt: doc.expiresAt ? doc.expiresAt.toISOString() : null,
   };
 }

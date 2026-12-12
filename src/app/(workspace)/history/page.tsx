@@ -1,19 +1,196 @@
 import type { Metadata } from "next";
-import { History } from "lucide-react";
+import Link from "next/link";
+import { Suspense } from "react";
+import { ChevronLeft, ChevronRight, History, Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/common/page-header";
+import { LocalTime } from "@/components/common/local-time";
 import { EmptyState } from "@/components/feedback/empty-state";
+import { CONVERSION_PRESETS } from "@/lib/config/conversion-presets";
+import { formatBytes } from "@/lib/format";
+import { STATUS_DISPLAY } from "@/features/conversion/conversion-status";
+import { HistoryRowActions } from "@/features/history/components/history-row-actions";
+import { listConversions } from "@/server/conversions/conversion-records.service";
+import { CONVERSION_STATUSES, type ConversionDto, type ConversionStatus } from "@/types/conversion";
 
 export const metadata: Metadata = { title: "History" };
 
-export default function HistoryPage() {
+const FILTERS: readonly { label: string; status?: ConversionStatus }[] = [
+  { label: "All" },
+  { label: "Completed", status: "COMPLETED" },
+  { label: "Failed", status: "FAILED" },
+  { label: "Cancelled", status: "CANCELLED" },
+  { label: "Not converted", status: "UPLOADED" },
+];
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+function parseQuery(searchParams: SearchParams) {
+  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  const page = Number.parseInt(first(searchParams.page) ?? "1", 10);
+  const statusParam = first(searchParams.status)?.toUpperCase();
+  const status = CONVERSION_STATUSES.find((value) => value === statusParam);
+  return { page: Number.isFinite(page) && page > 0 ? page : 1, status };
+}
+
+function historyHref(page: number, status?: ConversionStatus) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status.toLowerCase());
+  if (page > 1) params.set("page", String(page));
+  const query = params.toString();
+  return query ? `/history?${query}` : "/history";
+}
+
+function Thumbnail({ conversion }: { conversion: ConversionDto }) {
+  const id = encodeURIComponent(conversion.id);
+  const src =
+    conversion.status === "COMPLETED"
+      ? `/api/v1/conversions/${id}/result?disposition=inline`
+      : `/api/v1/conversions/${id}/original`;
+  return (
+    <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-vf-sm border border-vf-border bg-vf-surface-muted">
+      {/* Private API responses; next/image cannot optimise them. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" loading="lazy" className="size-full object-contain" />
+    </div>
+  );
+}
+
+function HistoryRow({ conversion }: { conversion: ConversionDto }) {
+  const status = STATUS_DISPLAY[conversion.status];
+  const { width, height, format, size } = conversion.originalFile;
+  const mode = conversion.options ? CONVERSION_PRESETS[conversion.options.mode].label : null;
+
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <Thumbnail conversion={conversion} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <p className="truncate text-sm font-medium" title={conversion.originalFile.filename}>
+            {conversion.originalFile.filename}
+          </p>
+          <span className={`shrink-0 text-xs ${status.className}`}>{status.label}</span>
+        </div>
+        <p className="mt-0.5 text-xs text-vf-text-secondary">
+          <span className="font-mono tabular-nums">
+            {width} × {height} px
+          </span>
+          {" · "}
+          {format.toUpperCase()} <span className="font-mono tabular-nums">{formatBytes(size)}</span>
+          {mode && ` · ${mode}`}
+          {conversion.output && (
+            <>
+              {" → "}
+              <span className="font-mono tabular-nums">{formatBytes(conversion.output.size)}</span> SVG
+            </>
+          )}
+        </p>
+        {conversion.status === "FAILED" && conversion.error && (
+          <p className="mt-0.5 text-xs text-vf-danger">{conversion.error.message}</p>
+        )}
+        <p className="mt-0.5 text-xs text-vf-text-tertiary">
+          <LocalTime iso={conversion.createdAt} />
+          {conversion.expiresAt && (
+            <>
+              {" · expires "}
+              <LocalTime iso={conversion.expiresAt} relativeToNow />
+            </>
+          )}
+        </p>
+      </div>
+      <HistoryRowActions conversion={conversion} />
+    </li>
+  );
+}
+
+async function HistoryList({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const query = parseQuery(await searchParams);
+  const { conversions, page, pageCount, total } = await listConversions(query);
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 md:p-6">
+      <nav aria-label="Filter by status" className="flex flex-wrap gap-1">
+        {FILTERS.map((filter) => {
+          const active = filter.status === query.status;
+          return (
+            <Link
+              key={filter.label}
+              href={historyHref(1, filter.status)}
+              aria-current={active ? "page" : undefined}
+              className={`rounded-vf-sm px-2.5 py-1 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent ${
+                active
+                  ? "bg-vf-accent-soft font-medium text-vf-accent"
+                  : "text-vf-text-secondary hover:bg-vf-surface-muted hover:text-vf-text"
+              }`}
+            >
+              {filter.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {conversions.length === 0 ? (
+        <EmptyState
+          icon={History}
+          title={query.status ? "No conversions with this status" : "No conversions yet"}
+          description="Uploads and conversions from the Convert page appear here until they expire."
+        />
+      ) : (
+        <section
+          aria-label="Conversions"
+          className="rounded-vf-md border border-vf-border bg-vf-surface shadow-vf-panel"
+        >
+          <ul className="divide-y divide-vf-border">
+            {conversions.map((conversion) => (
+              <HistoryRow key={conversion.id} conversion={conversion} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {pageCount > 1 && (
+        <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
+          <span className="text-xs text-vf-text-secondary">
+            Page <span className="font-mono tabular-nums">{page}</span> of{" "}
+            <span className="font-mono tabular-nums">{pageCount}</span> ·{" "}
+            <span className="font-mono tabular-nums">{total}</span> conversions
+          </span>
+          <div className="flex gap-1">
+            {page > 1 ? (
+              <Link href={historyHref(page - 1, query.status)} className="inline-flex h-8 items-center gap-1 rounded-vf-sm border border-vf-border px-2 text-vf-text-secondary hover:bg-vf-surface-muted hover:text-vf-text">
+                <ChevronLeft aria-hidden className="size-4" /> Previous
+              </Link>
+            ) : null}
+            {page < pageCount ? (
+              <Link href={historyHref(page + 1, query.status)} className="inline-flex h-8 items-center gap-1 rounded-vf-sm border border-vf-border px-2 text-vf-text-secondary hover:bg-vf-surface-muted hover:text-vf-text">
+                Next <ChevronRight aria-hidden className="size-4" />
+              </Link>
+            ) : null}
+          </div>
+        </nav>
+      )}
+
+      <p className="text-xs text-vf-text-tertiary">
+        Conversions and their files are deleted automatically 7 days after upload.
+      </p>
+    </div>
+  );
+}
+
+export default function HistoryPage({ searchParams }: PageProps<"/history">) {
   return (
     <>
-      <PageHeader title="History" />
-      <EmptyState
-        icon={History}
-        title="No conversions yet"
-        description="Completed and failed conversions will be listed here."
-      />
+      <PageHeader title="History" description="Your uploads and conversions" />
+      {/* Search params are request data under Cache Components. */}
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center gap-2 p-12 text-sm text-vf-text-secondary">
+            <Loader2 aria-hidden className="size-4 animate-spin" />
+            Loading history
+          </div>
+        }
+      >
+        <HistoryList searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }

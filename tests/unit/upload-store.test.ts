@@ -18,6 +18,7 @@ const conversion: ConversionDto = {
   error: null,
   createdAt: "2026-12-04T00:00:00.000Z",
   updatedAt: "2026-12-04T00:00:00.000Z",
+  expiresAt: null,
 };
 
 function uploading(id: string): UploadItem {

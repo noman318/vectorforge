@@ -11,6 +11,7 @@ import {
 } from "@/lib/config/conversion-presets";
 import { useConversionActions } from "@/features/conversion/hooks/use-conversion-actions";
 import { selectStartableIds, useUploadStore } from "@/features/upload/store/upload.store";
+import { selectDefaultMode, selectShowAdvancedByDefault, usePreferencesStore } from "@/store/preferences.store";
 import type { ConversionMode, ConversionOptions } from "@/types/conversion";
 
 function SliderField({
@@ -57,8 +58,17 @@ function SliderField({
  * requested and only show settings that apply to the selected mode.
  */
 export function ConversionSettings() {
-  const [options, setOptions] = useState<ConversionOptions>(CONVERSION_PRESETS.logo.options);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  // Until the user picks something on this page, follow the defaults from
+  // Settings (which load from storage after mount).
+  const defaultMode = usePreferencesStore(selectDefaultMode);
+  const showAdvancedByDefault = usePreferencesStore(selectShowAdvancedByDefault);
+  const [edited, setEdited] = useState<ConversionOptions | null>(null);
+  const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
+  const options = edited ?? CONVERSION_PRESETS[defaultMode].options;
+  const showAdvanced = advancedChoice ?? showAdvancedByDefault;
+  const setOptions = (
+    next: ConversionOptions | ((current: ConversionOptions) => ConversionOptions),
+  ) => setEdited(typeof next === "function" ? next(options) : next);
   const [isStarting, setIsStarting] = useState(false);
   const startableIds = useUploadStore(useShallow(selectStartableIds));
   const { startMany } = useConversionActions();
@@ -133,7 +143,7 @@ export function ConversionSettings() {
         <div className="flex items-center justify-between px-4 py-2">
           <button
             type="button"
-            onClick={() => setShowAdvanced((open) => !open)}
+            onClick={() => setAdvancedChoice(!showAdvanced)}
             aria-expanded={showAdvanced}
             aria-controls={advancedId}
             className="-mx-2 flex h-8 items-center gap-1.5 rounded-vf-sm px-2 text-sm font-medium text-vf-text-secondary transition-colors hover:bg-vf-surface-muted hover:text-vf-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent"

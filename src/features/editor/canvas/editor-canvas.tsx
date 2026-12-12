@@ -21,6 +21,7 @@ import {
   selectZoom,
   useEditorStore,
 } from "@/features/editor/store/editor.store";
+import { selectShowCheckerboard, usePreferencesStore } from "@/store/preferences.store";
 
 /** Screen px a pointer must travel before a press becomes a drag. */
 const DRAG_THRESHOLD_PX = 3;
@@ -68,6 +69,7 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
   const tool = useEditorStore(selectTool);
   const selectedId = useEditorStore(selectSelectedId);
   const compare = useEditorStore(selectCompare);
+  const showCheckerboard = usePreferencesStore(selectShowCheckerboard);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -372,7 +374,8 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
               y={document.viewBox.y}
               width={document.viewBox.width}
               height={document.viewBox.height}
-              fill="url(#vf-checker)"
+              fill={showCheckerboard ? "url(#vf-checker)" : undefined}
+              className={showCheckerboard ? undefined : "fill-vf-surface"}
             />
 
             {compare && (

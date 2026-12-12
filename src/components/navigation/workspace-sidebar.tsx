@@ -16,6 +16,7 @@ import {
   selectToggleSidebar,
   useWorkspaceStore,
 } from "@/store/workspace.store";
+import { usePreferencesStore } from "@/store/preferences.store";
 
 interface NavItem {
   href: "/convert" | "/history" | "/settings";
@@ -63,9 +64,11 @@ export function WorkspaceSidebar() {
   const isCollapsed = useWorkspaceStore(selectIsSidebarCollapsed);
   const toggleSidebar = useWorkspaceStore(selectToggleSidebar);
 
-  // Load the persisted preference after mount (see `skipHydration` in the store).
+  // Load persisted preferences after mount (see `skipHydration` in both
+  // stores). The sidebar is on every workspace page, so this runs once for all.
   useEffect(() => {
     void useWorkspaceStore.persist.rehydrate();
+    void usePreferencesStore.persist.rehydrate();
   }, []);
 
   const ToggleIcon = isCollapsed ? PanelLeftOpen : PanelLeftClose;

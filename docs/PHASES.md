@@ -13,7 +13,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 2     | Job queue and worker          | Done        |
 | 3     | Conversion engines            | Done        |
 | 4     | Editor MVP                    | Done        |
-| 5     | History, export and settings  | Planned     |
+| 5     | History, export and settings  | Done        |
 | 6     | Vector document import        | Planned     |
 | 7     | Advanced editor               | Planned     |
 | 8     | Figma, hardening and launch   | Planned     |
@@ -155,14 +155,19 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 5 — History, export and settings
+## Phase 5 — History, export and settings ✅
 
 **Scope**
 
-- `/history`: server-rendered list of conversions with status, thumbnails and expiry.
-- `scripts/cleanup-files.ts` removing expired files and records.
-- `/api/v1/exports`: SVG, minified SVG, PNG preview.
-- `/settings`: default presets and editor preferences (persisted per user).
+- **Retention:** every upload gets `expiresAt` (7 days, `RETENTION` in `lib/config/limits.ts`). `server/maintenance/cleanup.service.ts` removes expired conversions (records from before expiry tracking fall back to `createdAt`), asset records without a conversion, stored files without an asset record (after a 1-hour grace period) and stale job workspaces. Run with `npm run cleanup` (`-- --dry-run` to report only); the worker also runs it hourly. Queued and running conversions are never removed.
+- **`/history`:** server-rendered, newest first, 20 per page, status filter via `?status=`, thumbnails (SVG result or original), metadata, local creation time and relative expiry. Edit, export (SVG / minified SVG / PNG) and delete with inline confirmation. Delete is a Server Action that validates the ID and calls `refresh()`.
+- **`POST /api/v1/exports`:** `source` is a stored conversion or editor markup; `format` is `svg`, `svg-min` or `png` (width ≤ 4096 px). Markup passes the allowlist sanitiser before SVGO or librsvg touch it. Errors: 400 invalid request, 404 missing conversion, 409 not completed, 413 too large, 422 not an SVG.
+- **Editor export:** split button — main action uses the default format (also Ctrl/⌘+E), menu offers all formats; errors are shown in the toolbar. Plain SVG is still produced in the browser.
+- **`/settings`:** default mode, advanced settings open by default, editor initial zoom, transparency checkerboard, default export format, PNG scale. Stored in a persisted Zustand store (`store/preferences.store.ts`) — in this browser only until accounts exist (Phase 8).
+
+**Known limits:** PNG rendering runs inside the HTTP request (bounded by the 4096 px limit) rather than in the worker; History shows every conversion because there are no users yet.
+
+**Exit criteria (met):** verified in a browser and with API calls: preferences persist and drive Convert and the editor; History filters, exports and deletes; all export formats and error cases; hostile markup stripped before rendering; cleanup dry run and real run remove exactly the expired and orphaned data while keeping files inside the grace period.
 
 ---
 

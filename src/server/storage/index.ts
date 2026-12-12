@@ -11,4 +11,4 @@ export function getStorage(): StorageProvider {
 }
 
 export { createStorageKey } from "@/server/storage/local-disk-storage";
-export type { StorageArea, StorageProvider } from "@/server/storage/storage-provider";
+export type { StorageArea, StorageProvider, StoredFile } from "@/server/storage/storage-provider";

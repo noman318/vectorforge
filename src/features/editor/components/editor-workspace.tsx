@@ -8,10 +8,11 @@ import { EditorToolbar } from "@/features/editor/components/editor-toolbar";
 import { PropertiesPanel } from "@/features/editor/components/properties-panel";
 import { parseSvg, SvgParseError } from "@/features/editor/document/parse-svg";
 import { useEditorShortcuts } from "@/features/editor/hooks/use-editor-shortcuts";
-import { useExportSvg } from "@/features/editor/hooks/use-export-svg";
+import { useEditorExport } from "@/features/editor/hooks/use-editor-export";
 import { LayersPanel } from "@/features/editor/layers/layers-panel";
 import { selectIsDirty, useEditorStore } from "@/features/editor/store/editor.store";
 import { conversionResultUrl } from "@/features/conversion/conversion.service";
+import { usePreferencesStore } from "@/store/preferences.store";
 import type { ConversionDto } from "@/types/conversion";
 
 type LoadState = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
@@ -20,8 +21,8 @@ type LoadState = { kind: "loading" } | { kind: "ready" } | { kind: "error"; mess
 export function EditorWorkspace({ conversion }: { conversion: ConversionDto }) {
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
   const isDirty = useEditorStore(selectIsDirty);
-  const exportSvg = useExportSvg();
-  useEditorShortcuts(exportSvg);
+  const { exportAs } = useEditorExport();
+  useEditorShortcuts();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -33,10 +34,11 @@ export function EditorWorkspace({ conversion }: { conversion: ConversionDto }) {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const document = parseSvg(await response.text(), conversion.id);
-        useEditorStore.getState().load(document, {
-          conversionId: conversion.id,
-          filename: conversion.originalFile.filename,
-        });
+        useEditorStore.getState().load(
+          document,
+          { conversionId: conversion.id, filename: conversion.originalFile.filename },
+          { initialZoom: usePreferencesStore.getState().editorInitialZoom },
+        );
         setLoad({ kind: "ready" });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -65,7 +67,7 @@ export function EditorWorkspace({ conversion }: { conversion: ConversionDto }) {
 
   return (
     <div className="flex h-dvh min-w-0 flex-col">
-      <EditorToolbar filename={conversion.originalFile.filename} onExport={exportSvg} />
+      <EditorToolbar filename={conversion.originalFile.filename} onExport={exportAs} />
       {load.kind === "ready" ? (
         <div className="flex min-h-0 flex-1">
           <LayersPanel />

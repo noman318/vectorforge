@@ -13,4 +13,11 @@ export interface StorageProvider {
   /** Deletes a file. Succeeds if the file is already gone. */
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
+  /** Lists stored files in an area, with their last-modified time. */
+  list(area: StorageArea): Promise<StoredFile[]>;
+}
+
+export interface StoredFile {
+  key: string;
+  modifiedAt: Date;
 }

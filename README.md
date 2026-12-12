@@ -36,6 +36,7 @@ Open http://localhost:3000.
 | `npm run worker`    | Run the conversion worker        |
 | `npm run worker:dev` | Worker with restart on change   |
 | `npm run services:up` / `services:down` | Start / stop Docker services |
+| `npm run cleanup`   | Remove expired conversions and orphaned files (`-- --dry-run` to preview) |
 
 ## Layout
 

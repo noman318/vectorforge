@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Columns2,
   Download,
   Hand,
+  Loader2,
   Maximize,
   MousePointer2,
   Redo2,
@@ -23,6 +24,10 @@ import {
   selectZoom,
   useEditorStore,
 } from "@/features/editor/store/editor.store";
+import type { ExportResult } from "@/features/editor/hooks/use-editor-export";
+import { ExportMenu } from "@/features/export/components/export-menu";
+import { selectDefaultExportFormat, usePreferencesStore } from "@/store/preferences.store";
+import { EXPORT_FORMAT_LABELS, type ExportFormat } from "@/types/export";
 
 const ZOOM_STEP = 1.25;
 
@@ -61,7 +66,34 @@ function ToolButton({
 
 const Divider = () => <div aria-hidden className="mx-1 h-5 w-px bg-vf-border" />;
 
-export function EditorToolbar({ filename, onExport }: { filename: string; onExport: () => void }) {
+const EXPORT_ITEMS = [
+  { id: "svg", label: "SVG", hint: "Exactly as edited" },
+  { id: "svg-min", label: "Minified SVG", hint: "Smaller file, rounded coordinates" },
+  { id: "png", label: "PNG", hint: "Scale set in Settings" },
+] as const satisfies readonly { id: ExportFormat; label: string; hint: string }[];
+
+export function EditorToolbar({
+  filename,
+  onExport,
+}: {
+  filename: string;
+  onExport: (format: ExportFormat) => Promise<ExportResult>;
+}) {
+  const defaultFormat = usePreferencesStore(selectDefaultExportFormat);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function runExport(format: ExportFormat) {
+    setIsExporting(true);
+    setExportError(null);
+    try {
+      const result = await onExport(format);
+      if (!result.ok) setExportError(result.error.message);
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
   const tool = useEditorStore(selectTool);
   const zoom = useEditorStore(selectZoom);
   const canUndo = useEditorStore(selectCanUndo);
@@ -69,6 +101,22 @@ export function EditorToolbar({ filename, onExport }: { filename: string; onExpo
   const compare = useEditorStore(selectCompare);
   const isDirty = useEditorStore(selectIsDirty);
   const store = useEditorStore.getState;
+
+  // Ctrl/⌘+E exports in the default format. Handled here because the toolbar
+  // owns the export progress and error state.
+  const exportDefault = useEffectEvent(() => {
+    void runExport(usePreferencesStore.getState().defaultExportFormat);
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        exportDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-vf-border bg-vf-surface px-2">
@@ -142,19 +190,34 @@ export function EditorToolbar({ filename, onExport }: { filename: string; onExpo
           <Columns2 aria-hidden className="size-4" />
         </ToolButton>
         <Divider />
-        {isDirty && (
-          <span className="hidden px-1 text-xs text-vf-warning lg:inline">Unexported edits</span>
+        {exportError ? (
+          <span role="alert" className="hidden max-w-56 truncate px-1 text-xs text-vf-danger lg:inline" title={exportError}>
+            {exportError}
+          </span>
+        ) : (
+          isDirty && <span className="hidden px-1 text-xs text-vf-warning lg:inline">Unexported edits</span>
         )}
-        <button
-          type="button"
-          onClick={onExport}
-          title="Export SVG (Ctrl+E)"
-          aria-label="Export SVG"
-          className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-vf-sm bg-vf-accent px-2.5 text-sm sm:px-3 font-medium text-vf-on-accent transition-colors hover:bg-vf-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent active:bg-vf-accent-hover"
-        >
-          <Download aria-hidden className="size-4" />
-          <span className="hidden sm:inline">Export</span>
-        </button>
+        <div className="ml-1 flex items-center">
+          <button
+            type="button"
+            onClick={() => void runExport(defaultFormat)}
+            disabled={isExporting}
+            title={`Export ${EXPORT_FORMAT_LABELS[defaultFormat]} (Ctrl+E)`}
+            aria-label={`Export ${EXPORT_FORMAT_LABELS[defaultFormat]}`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-l-vf-sm bg-vf-accent px-2.5 text-sm font-medium text-vf-on-accent transition-colors hover:bg-vf-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent active:bg-vf-accent-hover disabled:opacity-60 sm:px-3"
+          >
+            {isExporting ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Download aria-hidden className="size-4" />}
+            <span className="hidden sm:inline">Export</span>
+          </button>
+          <ExportMenu
+            label="More export formats"
+            items={EXPORT_ITEMS}
+            onSelect={(id) => runExport(id as ExportFormat)}
+            triggerClassName="inline-flex h-8 items-center rounded-r-vf-sm border-l border-vf-accent-hover bg-vf-accent px-1.5 text-vf-on-accent transition-colors hover:bg-vf-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent disabled:opacity-60"
+          >
+            <span className="sr-only">More formats</span>
+          </ExportMenu>
+        </div>
       </div>
     </header>
   );

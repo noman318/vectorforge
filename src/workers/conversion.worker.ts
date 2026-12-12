@@ -16,9 +16,9 @@ import {
   getRedisConnection,
   type ConversionJobData,
 } from "@/server/queues/conversion.queue";
-import { sweepStaleWorkspaces } from "@/server/storage/job-workspace";
+import { runCleanup } from "@/server/maintenance/cleanup.service";
 
-const STALE_WORKSPACE_AGE_MS = 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
 const worker = new Worker<ConversionJobData>(CONVERSION_QUEUE_NAME, processConversionJob, {
   connection: getRedisConnection(),
@@ -64,19 +64,27 @@ worker.on("error", (error) => {
   console.error("[worker] error", error);
 });
 
-async function sweep() {
-  const removed = await sweepStaleWorkspaces(STALE_WORKSPACE_AGE_MS).catch(() => 0);
-  if (removed > 0) console.log(`[worker] removed ${removed} stale job workspace(s)`);
+// Hourly retention cleanup: expired conversions, orphaned files and
+// workspaces left by crashed jobs. Idempotent, so several workers may run it.
+async function cleanup() {
+  try {
+    const report = await runCleanup();
+    const removed =
+      report.expiredConversions + report.orphanAssets + report.orphanFiles + report.staleWorkspaces;
+    if (removed > 0) console.log("[worker] cleanup", report);
+  } catch (error) {
+    console.error("[worker] cleanup failed", error);
+  }
 }
-void sweep();
-const sweepTimer = setInterval(sweep, STALE_WORKSPACE_AGE_MS);
+void cleanup();
+const cleanupTimer = setInterval(cleanup, CLEANUP_INTERVAL_MS);
 
 let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[worker] ${signal} received, finishing active jobs…`);
-  clearInterval(sweepTimer);
+  clearInterval(cleanupTimer);
   await worker.close();
   await mongoose.disconnect();
   process.exit(0);
