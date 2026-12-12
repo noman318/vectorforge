@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createMoveCommand } from "@/features/editor/document/operations";
 import { useEditorStore } from "@/features/editor/store/editor.store";
 
 const ZOOM_STEP = 1.25;
@@ -19,9 +20,15 @@ function handleShortcut(event: KeyboardEvent): boolean {
   const key = event.key.toLowerCase();
 
   if (mod) {
-    if (key === "z" && event.shiftKey) store.redo();
+    // Bracket keys are matched by code: Shift changes `key` to { and }.
+    if (event.code === "BracketRight") store.arrangeSelection(event.shiftKey ? "front" : "forward");
+    else if (event.code === "BracketLeft") store.arrangeSelection(event.shiftKey ? "back" : "backward");
+    else if (key === "z" && event.shiftKey) store.redo();
     else if (key === "z") store.undo();
     else if (key === "y") store.redo();
+    else if (key === "a") store.selectAll();
+    else if (key === "g" && event.shiftKey) store.ungroupSelection();
+    else if (key === "g") store.groupSelection();
     else if (key === "=" || key === "+") store.zoomBy(ZOOM_STEP);
     else if (key === "-") store.zoomBy(1 / ZOOM_STEP);
     else return false;
@@ -48,12 +55,10 @@ function handleShortcut(event: KeyboardEvent): boolean {
   };
   const nudge = nudges[event.key];
   if (nudge) {
-    if (!store.selectedId) return false;
-    store.execute(
-      { type: "move", nodeId: store.selectedId, dx: nudge[0], dy: nudge[1] },
-      // Holding an arrow key becomes a single undo step.
-      { mergeKey: `nudge:${store.selectedId}` },
-    );
+    if (!store.document || store.selectedIds.length === 0) return false;
+    const command = createMoveCommand(store.document, store.selectedIds, nudge[0], nudge[1]);
+    // Holding an arrow key becomes a single undo step.
+    if (command) store.execute(command, { mergeKey: `nudge:${store.selectedIds.join(",")}` });
     return true;
   }
 
@@ -63,7 +68,14 @@ function handleShortcut(event: KeyboardEvent): boolean {
       store.deleteSelection();
       return true;
     case "Escape":
-      store.select(null);
+      // Leave point editing first, then the drawing tool, then the selection.
+      if (store.pathEdit) store.exitPathEdit();
+      else if (store.tool !== "select" && store.tool !== "hand") store.setTool("select");
+      else store.select(null);
+      return true;
+    case "Enter":
+      if (store.selectedIds.length !== 1) return false;
+      store.enterPathEdit(store.selectedIds[0]);
       return true;
     case "+":
     case "=":
@@ -74,9 +86,16 @@ function handleShortcut(event: KeyboardEvent): boolean {
       return true;
   }
 
-  if (key === "v") store.setTool("select");
-  else if (key === "h") store.setTool("hand");
-  else return false;
+  const tools: Record<string, Parameters<typeof store.setTool>[0]> = {
+    v: "select",
+    h: "hand",
+    r: "rect",
+    e: "ellipse",
+    l: "line",
+  };
+  const tool = tools[key];
+  if (!tool) return false;
+  store.setTool(tool);
   return true;
 }
 
@@ -84,10 +103,14 @@ function handleShortcut(event: KeyboardEvent): boolean {
  * Editor keyboard shortcuts. Ignored while typing in a field.
  *
  *   Ctrl/⌘ Z, Ctrl/⌘ Shift Z, Ctrl/⌘ Y   undo / redo
- *   Delete, Backspace                    delete selection
- *   Esc                                  clear selection
+ *   Ctrl/⌘ A                             select all
+ *   Ctrl/⌘ G, Ctrl/⌘ Shift G             group / ungroup
+ *   Ctrl/⌘ ] / [ (+ Shift)               forward / backward (to front / back)
+ *   Delete, Backspace                    delete selection (or selected point)
+ *   Enter                                edit points of the selected path
+ *   Esc                                  leave point editing / tool / selection
  *   Arrows (Shift ×10)                   nudge selection by 1 unit
- *   V, H                                 select / hand tool (hold Space to pan)
+ *   V, H, R, E, L                        select, hand, rectangle, ellipse, line
  *   + / −, Ctrl/⌘ = / −                  zoom in / out
  *   Shift 1, Shift 0                     fit / actual size
  *

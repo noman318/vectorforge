@@ -8,15 +8,26 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import {
+  boxesIntersect,
+  boxFromPoints,
+  buildShape,
+  measureElement,
+  type Box,
+  type Point,
+} from "@/features/editor/canvas/canvas-geometry";
 import { NodeView } from "@/features/editor/canvas/node-view";
+import { PathEditOverlay } from "@/features/editor/canvas/path-edit-overlay";
+import { createAddCommand, createMoveCommand, nextName } from "@/features/editor/document/operations";
 import { composeTransform } from "@/features/editor/document/serialize-svg";
-import { findNode, topLevelAncestorId } from "@/features/editor/document/tree";
-import type { Offset } from "@/features/editor/editor.types";
+import { findNode, isAncestor, topLevelAncestorId } from "@/features/editor/document/tree";
+import { SHAPE_TOOLS, type Offset, type ShapeTool, type SVGElementNode } from "@/features/editor/editor.types";
 import {
   selectCompare,
   selectDocument,
   selectPan,
-  selectSelectedId,
+  selectPathEdit,
+  selectSelectedIds,
   selectTool,
   selectZoom,
   useEditorStore,
@@ -26,33 +37,34 @@ import { selectShowCheckerboard, usePreferencesStore } from "@/store/preferences
 /** Screen px a pointer must travel before a press becomes a drag. */
 const DRAG_THRESHOLD_PX = 3;
 
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+const SHAPE_NAMES: Record<ShapeTool, string> = { rect: "Rectangle", ellipse: "Ellipse", line: "Line" };
+
+interface MovingElement {
+  element: SVGGraphicsElement;
+  baseOffset: Offset;
+  baseTransform: string | undefined;
 }
 
 /**
  * Pointer gesture in progress. Kept in a ref, not state: moves update the
- * DOM directly and only the final result is committed to the store.
+ * DOM directly (or small local previews) and only the final result is
+ * committed to the store as one command.
  */
 type Gesture =
   | { kind: "pan"; pointerId: number; startX: number; startY: number; dx: number; dy: number }
   | {
-      kind: "drag";
+      kind: "move";
       pointerId: number;
-      nodeId: string;
-      element: SVGGraphicsElement;
-      baseOffset: Offset;
-      baseTransform: string | undefined;
+      ids: string[];
+      elements: MovingElement[];
       startX: number;
       startY: number;
-      /** Screen px per SVG user unit. */
-      unitScale: number;
+      start: Point;
       moved: boolean;
       delta: Offset;
     }
+  | { kind: "marquee"; pointerId: number; start: Point; additive: boolean }
+  | { kind: "draw"; pointerId: number; tool: ShapeTool; start: Point }
   | { kind: "split"; pointerId: number };
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -62,24 +74,40 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** True if the node or any ancestor is locked or hidden. */
+function isBlocked(nodes: readonly SVGElementNode[], id: string): boolean {
+  for (const node of nodes) {
+    if (node.id === id) return node.locked || !node.visible;
+    if (node.type === "group" && findNode(node.children, id)) {
+      return node.locked || !node.visible || isBlocked(node.children, id);
+    }
+  }
+  return false;
+}
+
 export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
   const document = useEditorStore(selectDocument);
   const zoom = useEditorStore(selectZoom);
   const pan = useEditorStore(selectPan);
   const tool = useEditorStore(selectTool);
-  const selectedId = useEditorStore(selectSelectedId);
+  const selectedIds = useEditorStore(selectSelectedIds);
+  const pathEdit = useEditorStore(selectPathEdit);
   const compare = useEditorStore(selectCompare);
   const showCheckerboard = usePreferencesStore(selectShowCheckerboard);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const contentRef = useRef<SVGGElement>(null);
-  const overlayRef = useRef<SVGRectElement>(null);
+  const overlayRef = useRef<SVGGElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
 
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
-  const [selectionBox, setSelectionBox] = useState<Box | null>(null);
+  const [selectionBoxes, setSelectionBoxes] = useState<Box[]>([]);
+  /** Marquee rectangle in document units while dragging on empty space. */
+  const [marquee, setMarquee] = useState<Box | null>(null);
+  /** Shape being drawn, previewed until the pointer is released. */
+  const [draftShape, setDraftShape] = useState<SVGElementNode | null>(null);
   /** Divider position for before/after, 0–1 across the document width. */
   const [split, setSplit] = useState(0.5);
 
@@ -135,41 +163,27 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
     };
   }, []);
 
-  // Measure the selected element in document user units for the outline.
+  const elementFor = useCallback(
+    (id: string) =>
+      contentRef.current?.querySelector<SVGGraphicsElement>(`[data-node-id="${CSS.escape(id)}"]`) ?? null,
+    [],
+  );
+
+  // Measure selected elements in document user units for their outlines.
   useLayoutEffect(() => {
     const content = contentRef.current;
-    if (!content || !selectedId) {
-      setSelectionBox(null);
+    if (!content || pathEdit) {
+      setSelectionBoxes([]);
       return;
     }
-    const element = content.querySelector<SVGGraphicsElement>(
-      `[data-node-id="${CSS.escape(selectedId)}"]`,
-    );
-    const toContent = content.getScreenCTM()?.inverse();
-    const toScreen = element?.getScreenCTM();
-    if (!element || !toContent || !toScreen) {
-      setSelectionBox(null);
-      return;
+    const boxes: Box[] = [];
+    for (const id of selectedIds) {
+      const element = elementFor(id);
+      const box = element ? measureElement(content, element) : null;
+      if (box) boxes.push(box);
     }
-    const matrix = toContent.multiply(toScreen);
-    const box = element.getBBox();
-    const corners = [
-      new DOMPoint(box.x, box.y),
-      new DOMPoint(box.x + box.width, box.y),
-      new DOMPoint(box.x, box.y + box.height),
-      new DOMPoint(box.x + box.width, box.y + box.height),
-    ].map((point) => point.matrixTransform(matrix));
-    const xs = corners.map((point) => point.x);
-    const ys = corners.map((point) => point.y);
-    setSelectionBox({
-      x: Math.min(...xs),
-      y: Math.min(...ys),
-      width: Math.max(...xs) - Math.min(...xs),
-      height: Math.max(...ys) - Math.min(...ys),
-    });
-  }, [document, selectedId, zoom]);
-
-  const panMode = tool === "hand" || spaceHeld;
+    setSelectionBoxes(boxes);
+  }, [document, selectedIds, pathEdit, zoom, elementFor]);
 
   const unitScale = useCallback(() => {
     if (!document) return 1;
@@ -181,9 +195,53 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
     );
   }, [document]);
 
+  /** Converts a pointer position to document user units. */
+  const toDocument = useCallback((clientX: number, clientY: number): Point => {
+    const matrix = contentRef.current?.getScreenCTM()?.inverse();
+    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix ?? new DOMMatrix());
+    return { x: point.x, y: point.y };
+  }, []);
+
+  const panMode = tool === "hand" || spaceHeld;
+  const shapeTool = (SHAPE_TOOLS as readonly string[]).includes(tool) ? (tool as ShapeTool) : null;
+
+  /** Node ID under the pointer, ignoring locked and hidden content. */
+  function hitNodeId(target: EventTarget | null): string | null {
+    if (!document) return null;
+    const hit = (target as Element | null)?.closest?.("[data-node-id]");
+    if (!hit || !contentRef.current?.contains(hit)) return null;
+    const id = hit.getAttribute("data-node-id");
+    return id && !isBlocked(document.elements, id) ? id : null;
+  }
+
+  function startMove(event: ReactPointerEvent<HTMLDivElement>, ids: string[]) {
+    if (!document) return;
+    const elements: MovingElement[] = [];
+    for (const id of ids) {
+      const node = findNode(document.elements, id);
+      const element = elementFor(id);
+      if (node && element) {
+        elements.push({ element, baseOffset: node.offset, baseTransform: node.transform });
+      }
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gestureRef.current = {
+      kind: "move",
+      pointerId: event.pointerId,
+      ids,
+      elements,
+      startX: event.clientX,
+      startY: event.clientY,
+      start: toDocument(event.clientX, event.clientY),
+      moved: false,
+      delta: { x: 0, y: 0 },
+    };
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (!document || gestureRef.current) return;
     const viewport = event.currentTarget;
+    const store = useEditorStore.getState();
 
     // Middle button, hand tool or Space: pan.
     if (event.button === 1 || panMode) {
@@ -202,83 +260,102 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
     }
     if (event.button !== 0) return;
 
-    const { select } = useEditorStore.getState();
-    const hit = (event.target as Element).closest?.("[data-node-id]");
-    const hitId = hit && svgRef.current?.contains(hit) ? hit.getAttribute("data-node-id") : null;
-    if (!hitId) {
-      select(null);
+    if (shapeTool) {
+      viewport.setPointerCapture(event.pointerId);
+      const start = toDocument(event.clientX, event.clientY);
+      gestureRef.current = { kind: "draw", pointerId: event.pointerId, tool: shapeTool, start };
       return;
     }
 
-    // Keep a nested selection (made in the layers panel) when clicking
-    // inside it; otherwise select the top-level object under the pointer.
-    const selected = selectedId ? findNode(document.elements, selectedId) : null;
-    const insideSelection =
-      selected !== null &&
-      (selected.id === hitId ||
-        (selected.type === "group" && findNode(selected.children, hitId) !== null));
-    const targetId = insideSelection ? selected.id : topLevelAncestorId(document.elements, hitId);
-    if (!targetId) return;
-    if (targetId !== selectedId) select(targetId);
+    const hitId = hitNodeId(event.target);
 
-    const node = findNode(document.elements, targetId);
-    const element = svgRef.current?.querySelector<SVGGraphicsElement>(
-      `[data-node-id="${CSS.escape(targetId)}"]`,
+    // While editing points, clicking anything other than the path ends it.
+    if (store.pathEdit) {
+      if (hitId === store.pathEdit.nodeId) {
+        store.selectPathHandle(null);
+        return;
+      }
+      store.exitPathEdit();
+    }
+
+    if (!hitId) {
+      if (!event.shiftKey) store.select(null);
+      viewport.setPointerCapture(event.pointerId);
+      const start = toDocument(event.clientX, event.clientY);
+      gestureRef.current = { kind: "marquee", pointerId: event.pointerId, start, additive: event.shiftKey };
+      return;
+    }
+
+    // A nested selection (made in the layers panel) stays selected when
+    // clicking inside it; otherwise the top-level object is selected.
+    const current = store.selectedIds;
+    const insideSelection = current.find(
+      (id) => id === hitId || isAncestor(document.elements, id, hitId),
     );
-    if (!node || !element) return;
+    const targetId = insideSelection ?? topLevelAncestorId(document.elements, hitId);
+    if (!targetId) return;
 
-    viewport.setPointerCapture(event.pointerId);
-    gestureRef.current = {
-      kind: "drag",
-      pointerId: event.pointerId,
-      nodeId: targetId,
-      element,
-      baseOffset: node.offset,
-      baseTransform: node.type === "raw" ? undefined : node.transform,
-      startX: event.clientX,
-      startY: event.clientY,
-      unitScale: unitScale(),
-      moved: false,
-      delta: { x: 0, y: 0 },
-    };
+    if (event.shiftKey) {
+      store.toggleSelection(targetId);
+      return;
+    }
+    if (!insideSelection) store.select(targetId);
+    startMove(event, insideSelection ? current : [targetId]);
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const gesture = gestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (!gesture || gesture.pointerId !== event.pointerId || !document) return;
 
-    if (gesture.kind === "pan") {
-      gesture.dx = event.clientX - gesture.startX;
-      gesture.dy = event.clientY - gesture.startY;
-      if (svgRef.current) {
-        svgRef.current.style.transform = `translate(${pan.x + gesture.dx}px, ${pan.y + gesture.dy}px)`;
+    switch (gesture.kind) {
+      case "pan": {
+        gesture.dx = event.clientX - gesture.startX;
+        gesture.dy = event.clientY - gesture.startY;
+        if (svgRef.current) {
+          svgRef.current.style.transform = `translate(${pan.x + gesture.dx}px, ${pan.y + gesture.dy}px)`;
+        }
+        return;
       }
-      return;
+      case "split": {
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+        const left = viewport.getBoundingClientRect().left + pan.x;
+        setSplit(Math.min(1, Math.max(0, (event.clientX - left) / (document.width * zoom))));
+        return;
+      }
+      case "marquee": {
+        setMarquee(boxFromPoints(gesture.start, toDocument(event.clientX, event.clientY)));
+        return;
+      }
+      case "draw": {
+        setDraftShape(
+          buildShape(gesture.tool, gesture.start, toDocument(event.clientX, event.clientY), {
+            constrain: event.shiftKey,
+            defaultSize: 0,
+            strokeWidth: document.viewBox.width / 300,
+            name: "",
+          }),
+        );
+        return;
+      }
+      case "move": {
+        if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < DRAG_THRESHOLD_PX) {
+          return;
+        }
+        gesture.moved = true;
+        const now = toDocument(event.clientX, event.clientY);
+        gesture.delta = { x: now.x - gesture.start.x, y: now.y - gesture.start.y };
+        for (const moving of gesture.elements) {
+          const transform = composeTransform(
+            { x: moving.baseOffset.x + gesture.delta.x, y: moving.baseOffset.y + gesture.delta.y },
+            moving.baseTransform,
+          );
+          if (transform) moving.element.setAttribute("transform", transform);
+        }
+        overlayRef.current?.setAttribute("transform", `translate(${gesture.delta.x} ${gesture.delta.y})`);
+        return;
+      }
     }
-
-    if (gesture.kind === "split") {
-      const viewport = viewportRef.current;
-      if (!viewport || !document) return;
-      const left = viewport.getBoundingClientRect().left + pan.x;
-      setSplit(Math.min(1, Math.max(0, (event.clientX - left) / (document.width * zoom))));
-      return;
-    }
-
-    const dxScreen = event.clientX - gesture.startX;
-    const dyScreen = event.clientY - gesture.startY;
-    if (!gesture.moved && Math.hypot(dxScreen, dyScreen) < DRAG_THRESHOLD_PX) return;
-    gesture.moved = true;
-    gesture.delta = { x: dxScreen / gesture.unitScale, y: dyScreen / gesture.unitScale };
-
-    const transform = composeTransform(
-      { x: gesture.baseOffset.x + gesture.delta.x, y: gesture.baseOffset.y + gesture.delta.y },
-      gesture.baseTransform,
-    );
-    if (transform) gesture.element.setAttribute("transform", transform);
-    overlayRef.current?.setAttribute(
-      "transform",
-      `translate(${gesture.delta.x} ${gesture.delta.y})`,
-    );
   }
 
   function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
@@ -288,26 +365,64 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    const store = useEditorStore.getState();
+    if (!document) return;
 
-    if (gesture.kind === "pan") {
-      setIsPanning(false);
-      if (gesture.dx !== 0 || gesture.dy !== 0) {
-        useEditorStore.getState().panBy(gesture.dx, gesture.dy);
+    switch (gesture.kind) {
+      case "pan":
+        setIsPanning(false);
+        if (gesture.dx !== 0 || gesture.dy !== 0) store.panBy(gesture.dx, gesture.dy);
+        return;
+      case "move": {
+        overlayRef.current?.removeAttribute("transform");
+        if (!gesture.moved) return;
+        const command = createMoveCommand(document, gesture.ids, gesture.delta.x, gesture.delta.y);
+        if (command) store.execute(command);
+        return;
       }
-      return;
-    }
-
-    if (gesture.kind === "drag") {
-      overlayRef.current?.removeAttribute("transform");
-      if (gesture.moved) {
-        useEditorStore.getState().execute({
-          type: "move",
-          nodeId: gesture.nodeId,
-          dx: gesture.delta.x,
-          dy: gesture.delta.y,
+      case "marquee": {
+        setMarquee(null);
+        const area = boxFromPoints(gesture.start, toDocument(event.clientX, event.clientY));
+        if (area.width === 0 && area.height === 0) return;
+        const content = contentRef.current;
+        if (!content) return;
+        const hits = document.elements
+          .filter((node) => node.visible && !node.locked)
+          .filter((node) => {
+            const element = elementFor(node.id);
+            const box = element ? measureElement(content, element) : null;
+            return box !== null && boxesIntersect(area, box);
+          })
+          .map((node) => node.id);
+        store.setSelection(gesture.additive ? [...store.selectedIds, ...hits] : hits);
+        return;
+      }
+      case "draw": {
+        setDraftShape(null);
+        const node = buildShape(gesture.tool, gesture.start, toDocument(event.clientX, event.clientY), {
+          constrain: event.shiftKey,
+          defaultSize: Math.min(100, document.viewBox.width / 4),
+          strokeWidth: Number((document.viewBox.width / 300).toFixed(2)),
+          name: nextName(document, SHAPE_NAMES[gesture.tool]),
         });
+        store.execute(createAddCommand(document, node));
+        // Back to the select tool with the new shape selected, as in design tools.
+        store.setTool("select");
+        store.select(node.id);
+        return;
       }
+      case "split":
+        return;
     }
+  }
+
+  function onDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (!document || shapeTool || panMode) return;
+    // The first click captured the pointer on the viewport, so the event
+    // target is the viewport itself; hit-test at the pointer position.
+    const target = window.document.elementFromPoint(event.clientX, event.clientY);
+    const hitId = hitNodeId(target);
+    if (hitId) useEditorStore.getState().enterPathEdit(hitId);
   }
 
   function onSplitPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -316,7 +431,17 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
     gestureRef.current = { kind: "split", pointerId: event.pointerId };
   }
 
-  const cursor = isPanning ? "cursor-grabbing" : panMode ? "cursor-grab" : "cursor-default";
+  const cursor = isPanning
+    ? "cursor-grabbing"
+    : panMode
+      ? "cursor-grab"
+      : shapeTool
+        ? "cursor-crosshair"
+        : "cursor-default";
+
+  const editedPath =
+    document && pathEdit ? findNode(document.elements, pathEdit.nodeId) : null;
+  const scale = unitScale();
 
   return (
     <div
@@ -327,6 +452,7 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onDoubleClick={onDoubleClick}
       className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-vf-surface-inset select-none ${cursor}`}
     >
       {document && (
@@ -343,21 +469,10 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
           >
             <defs>
               {/* Checkerboard shows transparent areas; constant size on screen. */}
-              <pattern
-                id="vf-checker"
-                width={16 / unitScale()}
-                height={16 / unitScale()}
-                patternUnits="userSpaceOnUse"
-              >
-                <rect width={16 / unitScale()} height={16 / unitScale()} className="fill-vf-surface" />
-                <rect width={8 / unitScale()} height={8 / unitScale()} className="fill-vf-surface-muted" />
-                <rect
-                  x={8 / unitScale()}
-                  y={8 / unitScale()}
-                  width={8 / unitScale()}
-                  height={8 / unitScale()}
-                  className="fill-vf-surface-muted"
-                />
+              <pattern id="vf-checker" width={16 / scale} height={16 / scale} patternUnits="userSpaceOnUse">
+                <rect width={16 / scale} height={16 / scale} className="fill-vf-surface" />
+                <rect width={8 / scale} height={8 / scale} className="fill-vf-surface-muted" />
+                <rect x={8 / scale} y={8 / scale} width={8 / scale} height={8 / scale} className="fill-vf-surface-muted" />
               </pattern>
               <clipPath id="vf-compare-clip">
                 <rect
@@ -393,20 +508,45 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
               {document.elements.map((node) => (
                 <NodeView key={node.id} node={node} />
               ))}
+              {draftShape && <NodeView node={draftShape} />}
             </g>
 
-            {selectionBox && (
+            <g ref={overlayRef} pointerEvents="none">
+              {selectionBoxes.map((box, index) => (
+                <rect
+                  key={index}
+                  x={box.x}
+                  y={box.y}
+                  width={box.width}
+                  height={box.height}
+                  fill="none"
+                  strokeWidth={1.5}
+                  vectorEffect="non-scaling-stroke"
+                  className="stroke-vf-accent"
+                />
+              ))}
+            </g>
+
+            {marquee && (
               <rect
-                ref={overlayRef}
-                x={selectionBox.x}
-                y={selectionBox.y}
-                width={selectionBox.width}
-                height={selectionBox.height}
-                fill="none"
-                strokeWidth={1.5}
+                x={marquee.x}
+                y={marquee.y}
+                width={marquee.width}
+                height={marquee.height}
+                strokeWidth={1}
+                strokeDasharray="4 3"
                 vectorEffect="non-scaling-stroke"
                 pointerEvents="none"
-                className="stroke-vf-accent"
+                className="fill-vf-accent/10 stroke-vf-accent"
+              />
+            )}
+
+            {editedPath?.type === "shape" && editedPath.tag === "path" && (
+              <PathEditOverlay
+                node={editedPath}
+                contentRef={contentRef}
+                unitScale={scale}
+                selected={pathEdit?.handle ?? null}
               />
             )}
           </svg>

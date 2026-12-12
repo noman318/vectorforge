@@ -4,13 +4,14 @@
  * Owns:
  *   - The editor document model being edited, and which conversion it came
  *     from.
- *   - Selection, active tool, view (zoom and pan) and the before/after
- *     comparison toggle.
+ *   - Selection (one or more nodes), point-editing state, active tool, view
+ *     (zoom and pan) and the before/after comparison toggle.
  *   - Undo/redo history as a list of command objects.
  *
  * Must NOT own:
- *   - Transient pointer state (drag positions, marquee, hover). The canvas
- *     keeps those locally and commits a single command when the gesture ends.
+ *   - Transient pointer state (drag positions, marquee rectangle, shape
+ *     being drawn, point being dragged, hover). The canvas keeps those
+ *     locally and commits a single command when the gesture ends.
  *   - SVG markup or raster data. Markup is parsed into the model on load and
  *     produced from it on export; images are fetched by URL.
  *   - The conversion record itself, which stays server-owned.
@@ -26,11 +27,25 @@
 
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
-import { findNode } from "@/features/editor/document/tree";
-import type { EditorTool, SVGDocument } from "@/features/editor/editor.types";
+import {
+  createArrangeCommand,
+  createDeleteManyCommand,
+  createGroupCommand,
+  createNodeId,
+  createUngroupCommand,
+  selectableTopLevelIds,
+  type ArrangeDirection,
+} from "@/features/editor/document/operations";
+import {
+  deleteAnchor,
+  parsePathData,
+  serializePathData,
+  type PathHandle,
+} from "@/features/editor/document/path-data";
+import { findNode, normalizeSelection } from "@/features/editor/document/tree";
+import type { EditorTool, SVGDocument, SVGElementNode } from "@/features/editor/editor.types";
 import {
   applyCommand,
-  createDeleteCommand,
   mergeCommands,
   revertCommand,
   type EditorCommand,
@@ -66,8 +81,19 @@ interface EditorState {
   /** Conversion the document came from, used for export names and the original image. */
   source: { conversionId: string; filename: string } | null;
 
-  /** ID of the selected node, or null. Always refers to a node in `document`. */
-  selectedId: string | null;
+  /**
+   * IDs of selected nodes, in the order they were selected. Invariant: every
+   * ID exists in `document` and none is inside another selected group
+   * (see `normalizeSelection`). Empty when nothing is selected.
+   */
+  selectedIds: string[];
+
+  /**
+   * Point editing of one path, or null when not editing points. `handle` is
+   * the selected anchor or control point (target of Delete), if any. While
+   * set, `selectedIds` is exactly `[nodeId]`.
+   */
+  pathEdit: { nodeId: string; handle: PathHandle | null } | null;
 
   /** Applied commands, oldest first. Undo reverts the last one. */
   past: HistoryEntry[];
@@ -126,12 +152,35 @@ interface EditorActions {
   /** Re-applies the last undone command. */
   redo: () => void;
 
-  /** Selects a node by ID, or clears the selection with null. */
+  /** Selects exactly one node, or clears the selection with null. Leaves point editing. */
   select: (id: string | null) => void;
+  /** Replaces the selection (normalised). Leaves point editing. */
+  setSelection: (ids: readonly string[]) => void;
+  /** Adds the node to the selection, or removes it if already selected. */
+  toggleSelection: (id: string) => void;
+  /** Selects every visible, unlocked top-level node. */
+  selectAll: () => void;
 
-  /** Deletes the selected node as an undoable command and clears selection. */
+  /**
+   * Deletes the selection as one undoable step. While editing points with
+   * an anchor selected, deletes that anchor instead.
+   */
   deleteSelection: () => void;
+  /** Groups the selection; a no-op unless all selected nodes share a parent. */
+  groupSelection: () => void;
+  /** Ungroups every selected group; their children become selected. */
+  ungroupSelection: () => void;
+  /** Changes the stacking order of the selection within each parent. */
+  arrangeSelection: (direction: ArrangeDirection) => void;
 
+  /** Starts point editing for a path node and selects it. Ignores non-paths and locked nodes. */
+  enterPathEdit: (nodeId: string) => void;
+  /** Leaves point editing, keeping the path selected. */
+  exitPathEdit: () => void;
+  /** Selects an anchor or control point while editing points. */
+  selectPathHandle: (handle: PathHandle | null) => void;
+
+  /** Switches tool. Leaves point editing. */
   setTool: (tool: EditorTool) => void;
 
   /**
@@ -165,7 +214,8 @@ export type EditorStore = EditorState & EditorActions;
 const initialState: EditorState = {
   document: null,
   source: null,
-  selectedId: null,
+  selectedIds: [],
+  pathEdit: null,
   past: [],
   future: [],
   revision: 0,
@@ -201,9 +251,20 @@ function fitZoom(state: EditorState): number {
   return clampZoom(Math.min(width / doc.width, height / doc.height));
 }
 
-/** Keeps `selectedId` pointing at an existing node. */
-function validSelection(document: SVGDocument, selectedId: string | null): string | null {
-  return selectedId && findNode(document.elements, selectedId) ? selectedId : null;
+/** Selection and point editing that remain valid for `document`. */
+function validated(
+  document: SVGDocument,
+  state: Pick<EditorState, "selectedIds" | "pathEdit">,
+): Pick<EditorState, "selectedIds" | "pathEdit"> {
+  const selectedIds = normalizeSelection(document.elements, state.selectedIds);
+  const editing = state.pathEdit ? findNode(document.elements, state.pathEdit.nodeId) : null;
+  const stillPath = editing?.type === "shape" && editing.tag === "path";
+  return { selectedIds, pathEdit: stillPath ? state.pathEdit : null };
+}
+
+/** True when the node can be edited point by point. */
+export function isEditablePath(node: SVGElementNode | null): boolean {
+  return node?.type === "shape" && node.tag === "path" && !node.locked && Boolean(node.geometry.d);
 }
 
 export const useEditorStore = create<EditorStore>()(
@@ -251,7 +312,7 @@ export const useEditorStore = create<EditorStore>()(
               past,
               future: [],
               revision: state.revision + 1,
-              selectedId: validSelection(document, state.selectedId),
+              ...validated(document, state),
             };
           },
           undefined,
@@ -270,7 +331,7 @@ export const useEditorStore = create<EditorStore>()(
               // Entries moved to `future` can no longer merge with new edits.
               future: [...state.future, { command: entry.command, at: 0 }],
               revision: state.revision + 1,
-              selectedId: validSelection(document, state.selectedId),
+              ...validated(document, state),
             };
           },
           undefined,
@@ -288,23 +349,118 @@ export const useEditorStore = create<EditorStore>()(
               past: [...state.past, { command: entry.command, at: 0 }],
               future: state.future.slice(0, -1),
               revision: state.revision + 1,
-              selectedId: validSelection(document, state.selectedId),
+              ...validated(document, state),
             };
           },
           undefined,
           "editor/redo",
         ),
 
-      select: (id) => set({ selectedId: id }, undefined, "editor/select"),
+      select: (id) =>
+        set({ selectedIds: id ? [id] : [], pathEdit: null }, undefined, "editor/select"),
+
+      setSelection: (ids) =>
+        set(
+          (state) => ({
+            selectedIds: state.document ? normalizeSelection(state.document.elements, ids) : [],
+            pathEdit: null,
+          }),
+          undefined,
+          "editor/setSelection",
+        ),
+
+      toggleSelection: (id) =>
+        set(
+          (state) => {
+            if (!state.document) return state;
+            const ids = state.selectedIds.includes(id)
+              ? state.selectedIds.filter((selected) => selected !== id)
+              : [...state.selectedIds, id];
+            return { selectedIds: normalizeSelection(state.document.elements, ids), pathEdit: null };
+          },
+          undefined,
+          "editor/toggleSelection",
+        ),
+
+      selectAll: () => {
+        const { document, setSelection } = get();
+        if (document) setSelection(selectableTopLevelIds(document));
+      },
 
       deleteSelection: () => {
-        const { document, selectedId, execute } = get();
-        if (!document || !selectedId) return;
-        const command = createDeleteCommand(document, selectedId);
+        const { document, selectedIds, pathEdit, execute } = get();
+        if (!document) return;
+
+        if (pathEdit?.handle?.kind === "anchor") {
+          const node = findNode(document.elements, pathEdit.nodeId);
+          if (node?.type !== "shape" || !node.geometry.d) return;
+          const segments = deleteAnchor(parsePathData(node.geometry.d), pathEdit.handle.segment);
+          if (!segments) return; // a path keeps at least two points
+          execute({
+            type: "updatePath",
+            nodeId: node.id,
+            from: node.geometry.d,
+            to: serializePathData(segments),
+          });
+          set({ pathEdit: { nodeId: node.id, handle: null } }, undefined, "editor/deleteAnchor");
+          return;
+        }
+
+        const command = createDeleteManyCommand(document, selectedIds);
         if (command) execute(command);
       },
 
-      setTool: (tool) => set({ tool }, undefined, "editor/setTool"),
+      groupSelection: () => {
+        const { document, selectedIds, execute } = get();
+        if (!document || selectedIds.length === 0) return;
+        const groupId = createNodeId();
+        const command = createGroupCommand(document, selectedIds, groupId);
+        if (!command) return;
+        execute(command);
+        set({ selectedIds: [groupId], pathEdit: null }, undefined, "editor/groupSelection");
+      },
+
+      ungroupSelection: () => {
+        const { document, selectedIds, execute } = get();
+        if (!document) return;
+        const childIds = selectedIds.flatMap((id) => {
+          const node = findNode(document.elements, id);
+          return node?.type === "group" ? node.children.map((child) => child.id) : [];
+        });
+        const command = createUngroupCommand(document, selectedIds);
+        if (!command) return;
+        execute(command);
+        get().setSelection(childIds);
+      },
+
+      arrangeSelection: (direction) => {
+        const { document, selectedIds, execute } = get();
+        if (!document) return;
+        const command = createArrangeCommand(document, selectedIds, direction);
+        if (command) execute(command);
+      },
+
+      enterPathEdit: (nodeId) =>
+        set(
+          (state) => {
+            const node = state.document ? findNode(state.document.elements, nodeId) : null;
+            if (!isEditablePath(node)) return state;
+            return { selectedIds: [nodeId], pathEdit: { nodeId, handle: null }, tool: "select" };
+          },
+          undefined,
+          "editor/enterPathEdit",
+        ),
+
+      exitPathEdit: () => set({ pathEdit: null }, undefined, "editor/exitPathEdit"),
+
+      selectPathHandle: (handle) =>
+        set(
+          (state) => (state.pathEdit ? { pathEdit: { ...state.pathEdit, handle } } : state),
+          undefined,
+          "editor/selectPathHandle",
+        ),
+
+      setTool: (tool) => set({ tool, pathEdit: null }, undefined, "editor/setTool"),
 
       zoomTo: (zoom, anchor) =>
         set(
@@ -368,7 +524,10 @@ export const useEditorStore = create<EditorStore>()(
  * ------------------------------------------------------------------------- */
 
 export const selectDocument = (state: EditorStore) => state.document;
-export const selectSelectedId = (state: EditorStore) => state.selectedId;
+/** Stable array identity until the selection changes. */
+export const selectSelectedIds = (state: EditorStore) => state.selectedIds;
+export const selectPathEdit = (state: EditorStore) => state.pathEdit;
+export const selectSelectionCount = (state: EditorStore) => state.selectedIds.length;
 export const selectZoom = (state: EditorStore) => state.zoom;
 export const selectPan = (state: EditorStore) => state.pan;
 export const selectTool = (state: EditorStore) => state.tool;
@@ -377,6 +536,11 @@ export const selectCanUndo = (state: EditorStore) => state.past.length > 0;
 export const selectCanRedo = (state: EditorStore) => state.future.length > 0;
 export const selectIsDirty = (state: EditorStore) => state.revision !== state.exportedRevision;
 
-/** The selected node object, or null. Stable identity until that node changes. */
-export const selectSelectedNode = (state: EditorStore) =>
-  state.document && state.selectedId ? findNode(state.document.elements, state.selectedId) : null;
+/**
+ * The selected node when exactly one is selected, otherwise null. Stable
+ * identity until that node changes.
+ */
+export const selectSingleSelectedNode = (state: EditorStore) =>
+  state.document && state.selectedIds.length === 1
+    ? findNode(state.document.elements, state.selectedIds[0])
+    : null;

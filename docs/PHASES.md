@@ -15,7 +15,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 4     | Editor MVP                    | Done        |
 | 5     | History, export and settings  | Done        |
 | 6     | Vector document import        | Done        |
-| 7     | Advanced editor               | Planned     |
+| 7     | Advanced editor               | Done        |
 | 8     | Figma, hardening and launch   | Planned     |
 
 ## Decisions
@@ -192,9 +192,20 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 7 — Advanced editor
+## Phase 7 — Advanced editor ✅
 
-**Scope:** path and node editing, multi-selection, grouping and ungrouping, shape tools, advanced layer management.
+**Scope**
+
+- **Multi-selection:** Shift-click on the canvas, drag across empty space (marquee, Shift adds), Ctrl/⌘- or Shift-click in Layers, Ctrl/⌘+A. Moves, nudges, deletes, fill and stroke apply to the whole selection as one undo step; differing values show as "Mixed".
+- **Group / ungroup** (Ctrl/⌘+G, Ctrl/⌘+Shift+G): siblings only; the group takes the topmost member's place. Ungrouping pushes the group's offset, transform, paint and opacity down into its children so nothing moves or changes colour.
+- **Layer management:** arrange forward/backward/front/back (Ctrl/⌘+] / [ with Shift), rename by double-click, lock/unlock (locked and hidden content cannot be selected on the canvas), group children listed top-first.
+- **Shape tools:** rectangle (R), ellipse (E), line (L); Shift constrains to square, circle or 45°; a click without dragging adds a default-size shape; the new shape is selected and the select tool restored.
+- **Point editing** (double-click a path, Enter, or "Edit points"): path data normalised with `svgpath` to absolute M/L/C/Q/A/Z; drag anchors (handles follow, closed start/end stay joined) and control points; select a point and press Delete to remove it (a subpath keeps at least two points). Handles follow the path's full transform.
+- **History:** new commands — `rename`, `setLocked`, `updatePath`, `structure` (group/ungroup/reorder/add, stored as the parent's child list before and after) and `batch` (several commands as one step). All remain pure apply/revert.
+
+**Known limits:** dragging a nested object or point assumes ancestors are not scaled or rotated for the drag delta (handles themselves are placed correctly); no adding points, converting corners to curves, or boolean operations yet; no drag-and-drop reordering in the layers panel (arrange buttons and shortcuts instead); grouping requires siblings.
+
+**Exit criteria (met):** verified in a browser on a real conversion: draw rect and Shift-circle, Shift-click multi-select, group, move, ungroup without displacement, undo/redo, marquee select, send to back, rename, lock blocks canvas selection, point drag + undo, point delete, export contains the group and new shapes without editor attributes, no console errors.
 
 ---
 

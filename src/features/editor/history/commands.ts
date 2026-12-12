@@ -3,6 +3,7 @@ import {
   insertNode,
   locateNode,
   removeNode,
+  setChildren,
   updateNode,
   type NodeLocation,
 } from "@/features/editor/document/tree";
@@ -42,6 +43,19 @@ export interface SetVisibilityCommand {
   visible: boolean;
 }
 
+export interface SetLockedCommand {
+  type: "setLocked";
+  nodeId: string;
+  locked: boolean;
+}
+
+export interface RenameCommand {
+  type: "rename";
+  nodeId: string;
+  from: string;
+  to: string;
+}
+
 export interface DeleteObjectCommand {
   type: "delete";
   /** The removed node, kept whole so undo can restore it exactly. */
@@ -49,53 +63,96 @@ export interface DeleteObjectCommand {
   location: NodeLocation;
 }
 
+/** Replaces a path's `d` attribute (point editing). */
+export interface UpdatePathCommand {
+  type: "updatePath";
+  nodeId: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * Structural change to one parent's children, recorded as the full child
+ * list before and after. Used for grouping (GroupObjectsCommand),
+ * ungrouping, reordering and adding shapes. Restoring a snapshot is exact
+ * because history is linear: when a structure command is undone, every
+ * later command has already been undone.
+ */
+export interface StructureCommand {
+  type: "structure";
+  kind: "group" | "ungroup" | "reorder" | "add";
+  /** Parent group, or null for the document's top level. */
+  parentId: string | null;
+  before: SVGElementNode[];
+  after: SVGElementNode[];
+}
+
+/** Several commands applied in order and undone in reverse, as one step. */
+export interface BatchCommand {
+  type: "batch";
+  label: string;
+  commands: EditorCommand[];
+}
+
 export type EditorCommand =
   | MoveObjectCommand
   | ChangeFillCommand
   | ChangeStrokeCommand
   | SetVisibilityCommand
-  | DeleteObjectCommand;
+  | SetLockedCommand
+  | RenameCommand
+  | DeleteObjectCommand
+  | UpdatePathCommand
+  | StructureCommand
+  | BatchCommand;
 
 function withElements(document: SVGDocument, elements: SVGElementNode[]): SVGDocument {
   return elements === document.elements ? document : { ...document, elements };
 }
 
+function update(
+  document: SVGDocument,
+  nodeId: string,
+  change: (node: SVGElementNode) => SVGElementNode,
+): SVGDocument {
+  return withElements(document, updateNode(document.elements, nodeId, change));
+}
+
 export function applyCommand(document: SVGDocument, command: EditorCommand): SVGDocument {
   switch (command.type) {
     case "move":
-      return withElements(
-        document,
-        updateNode(document.elements, command.nodeId, (node) => ({
-          ...node,
-          offset: { x: node.offset.x + command.dx, y: node.offset.y + command.dy },
-        })),
-      );
+      return update(document, command.nodeId, (node) => ({
+        ...node,
+        offset: { x: node.offset.x + command.dx, y: node.offset.y + command.dy },
+      }));
     case "changeFill":
-      return withElements(
-        document,
-        updateNode(document.elements, command.nodeId, (node) => ({
-          ...node,
-          paint: { ...node.paint, fill: command.to },
-        })),
-      );
+      return update(document, command.nodeId, (node) => ({
+        ...node,
+        paint: { ...node.paint, fill: command.to },
+      }));
     case "changeStroke":
-      return withElements(
-        document,
-        updateNode(document.elements, command.nodeId, (node) => ({
-          ...node,
-          paint: { ...node.paint, ...command.to },
-        })),
-      );
+      return update(document, command.nodeId, (node) => ({
+        ...node,
+        paint: { ...node.paint, ...command.to },
+      }));
     case "setVisibility":
-      return withElements(
-        document,
-        updateNode(document.elements, command.nodeId, (node) => ({
-          ...node,
-          visible: command.visible,
-        })),
+      return update(document, command.nodeId, (node) => ({ ...node, visible: command.visible }));
+    case "setLocked":
+      return update(document, command.nodeId, (node) => ({ ...node, locked: command.locked }));
+    case "rename":
+      return update(document, command.nodeId, (node) => ({ ...node, name: command.to }));
+    case "updatePath":
+      return update(document, command.nodeId, (node) =>
+        node.type === "shape" && node.tag === "path"
+          ? { ...node, geometry: { ...node.geometry, d: command.to } }
+          : node,
       );
     case "delete":
       return withElements(document, removeNode(document.elements, command.node.id));
+    case "structure":
+      return withElements(document, setChildren(document.elements, command.parentId, command.after));
+    case "batch":
+      return command.commands.reduce(applyCommand, document);
   }
 }
 
@@ -104,13 +161,20 @@ export function revertCommand(document: SVGDocument, command: EditorCommand): SV
     case "move":
       return applyCommand(document, { ...command, dx: -command.dx, dy: -command.dy });
     case "changeFill":
-      return applyCommand(document, { ...command, from: command.to, to: command.from });
     case "changeStroke":
-      return applyCommand(document, { ...command, from: command.to, to: command.from });
+    case "rename":
+    case "updatePath":
+      return applyCommand(document, { ...command, from: command.to, to: command.from } as EditorCommand);
     case "setVisibility":
       return applyCommand(document, { ...command, visible: !command.visible });
+    case "setLocked":
+      return applyCommand(document, { ...command, locked: !command.locked });
     case "delete":
       return withElements(document, insertNode(document.elements, command.node, command.location));
+    case "structure":
+      return withElements(document, setChildren(document.elements, command.parentId, command.before));
+    case "batch":
+      return command.commands.reduceRight(revertCommand, document);
   }
 }
 
@@ -127,18 +191,23 @@ export function mergeCommands(
     return { ...previous, dx: previous.dx + next.dx, dy: previous.dy + next.dy };
   }
   if (
-    previous.type === "changeFill" &&
-    next.type === "changeFill" &&
-    previous.nodeId === next.nodeId
+    (previous.type === "changeFill" && next.type === "changeFill") ||
+    (previous.type === "changeStroke" && next.type === "changeStroke")
   ) {
-    return { ...previous, to: next.to };
+    return previous.nodeId === next.nodeId ? ({ ...previous, to: next.to } as EditorCommand) : null;
   }
   if (
-    previous.type === "changeStroke" &&
-    next.type === "changeStroke" &&
-    previous.nodeId === next.nodeId
+    previous.type === "batch" &&
+    next.type === "batch" &&
+    previous.commands.length === next.commands.length
   ) {
-    return { ...previous, to: next.to };
+    const merged: EditorCommand[] = [];
+    for (let i = 0; i < previous.commands.length; i++) {
+      const command = mergeCommands(previous.commands[i], next.commands[i]);
+      if (!command) return null;
+      merged.push(command);
+    }
+    return { ...previous, commands: merged };
   }
   return null;
 }
@@ -153,6 +222,19 @@ export function createDeleteCommand(
   return node && location ? { type: "delete", node, location } : null;
 }
 
+/** Wraps several commands as one undo step; a single command is returned as is. */
+export function batch(label: string, commands: EditorCommand[]): EditorCommand | null {
+  if (commands.length === 0) return null;
+  return commands.length === 1 ? commands[0] : { type: "batch", label, commands };
+}
+
+const STRUCTURE_LABELS: Record<StructureCommand["kind"], string> = {
+  group: "Group",
+  ungroup: "Ungroup",
+  reorder: "Reorder",
+  add: "Add shape",
+};
+
 /** Short description for undo/redo tooltips. */
 export function describeCommand(command: EditorCommand): string {
   switch (command.type) {
@@ -164,7 +246,17 @@ export function describeCommand(command: EditorCommand): string {
       return "Change stroke";
     case "setVisibility":
       return command.visible ? "Show" : "Hide";
+    case "setLocked":
+      return command.locked ? "Lock" : "Unlock";
+    case "rename":
+      return "Rename";
     case "delete":
       return `Delete ${command.node.name}`;
+    case "updatePath":
+      return "Edit points";
+    case "structure":
+      return STRUCTURE_LABELS[command.kind];
+    case "batch":
+      return command.label;
   }
 }

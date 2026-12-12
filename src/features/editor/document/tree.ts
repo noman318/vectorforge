@@ -122,3 +122,57 @@ export function countNodes(nodes: readonly SVGElementNode[]): number {
   }
   return count;
 }
+
+/** Children of `parentId`, or the top-level nodes for null. */
+export function getChildren(
+  nodes: readonly SVGElementNode[],
+  parentId: string | null,
+): readonly SVGElementNode[] | null {
+  if (parentId === null) return nodes;
+  const parent = findNode(nodes, parentId);
+  return parent?.type === "group" ? parent.children : null;
+}
+
+/** Returns a new tree with the children of `parentId` replaced. */
+export function setChildren(
+  nodes: SVGElementNode[],
+  parentId: string | null,
+  children: SVGElementNode[],
+): SVGElementNode[] {
+  if (parentId === null) return children;
+  return updateNode(nodes, parentId, (parent) =>
+    parent.type === "group" ? { ...parent, children } : parent,
+  );
+}
+
+/** True if `ancestorId` contains `id` at any depth. */
+export function isAncestor(
+  nodes: readonly SVGElementNode[],
+  ancestorId: string,
+  id: string,
+): boolean {
+  const ancestor = findNode(nodes, ancestorId);
+  return ancestor?.type === "group" && findNode(ancestor.children, id) !== null;
+}
+
+/**
+ * Drops IDs that no longer exist and IDs inside another selected group, so
+ * an operation never applies twice to the same content.
+ */
+export function normalizeSelection(
+  nodes: readonly SVGElementNode[],
+  ids: readonly string[],
+): string[] {
+  const existing = ids.filter((id) => findNode(nodes, id) !== null);
+  return existing.filter((id) => !existing.some((other) => other !== id && isAncestor(nodes, other, id)));
+}
+
+/** All node IDs in paint order (depth-first). */
+export function flattenIds(nodes: readonly SVGElementNode[]): string[] {
+  const ids: string[] = [];
+  for (const node of nodes) {
+    ids.push(node.id);
+    if (node.type === "group") ids.push(...flattenIds(node.children));
+  }
+  return ids;
+}

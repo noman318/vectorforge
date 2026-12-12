@@ -26,7 +26,7 @@ function paintProps(paint: PaintAttributes): PaintProps {
 export const NodeView = memo(function NodeView({ node }: { node: SVGElementNode }) {
   if (!node.visible) return null;
 
-  const transform = composeTransform(node.offset, node.type === "raw" ? undefined : node.transform);
+  const transform = composeTransform(node.offset, node.transform);
 
   switch (node.type) {
     case "raw":
@@ -34,7 +34,7 @@ export const NodeView = memo(function NodeView({ node }: { node: SVGElementNode 
       return (
         <g
           data-node-id={node.id}
-          data-base-transform=""
+          data-base-transform={node.transform ?? ""}
           transform={transform}
           dangerouslySetInnerHTML={{ __html: node.markup }}
         />

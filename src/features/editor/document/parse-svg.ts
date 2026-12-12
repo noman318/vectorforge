@@ -157,6 +157,7 @@ export function parseSvg(markup: string, documentId: string): SVGDocument {
       const base = {
         id: `n${nextId++}`,
         visible: element.getAttribute("display") !== "none",
+        locked: false,
         transform: element.getAttribute("transform") ?? undefined,
         offset: { x: 0, y: 0 },
         paint: readPaint(element),

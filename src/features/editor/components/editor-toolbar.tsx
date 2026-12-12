@@ -6,11 +6,14 @@ import {
   ArrowLeft,
   Columns2,
   Download,
+  Circle,
   Hand,
   Loader2,
   Maximize,
   MousePointer2,
   Redo2,
+  Slash,
+  Square,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -145,6 +148,15 @@ export function EditorToolbar({
         </ToolButton>
         <ToolButton label="Hand" shortcut="H or hold Space" pressed={tool === "hand"} onClick={() => store().setTool("hand")}>
           <Hand aria-hidden className="size-4" />
+        </ToolButton>
+        <ToolButton label="Rectangle" shortcut="R" pressed={tool === "rect"} onClick={() => store().setTool("rect")}>
+          <Square aria-hidden className="size-4" />
+        </ToolButton>
+        <ToolButton label="Ellipse" shortcut="E" pressed={tool === "ellipse"} onClick={() => store().setTool("ellipse")}>
+          <Circle aria-hidden className="size-4" />
+        </ToolButton>
+        <ToolButton label="Line" shortcut="L" pressed={tool === "line"} onClick={() => store().setTool("line")}>
+          <Slash aria-hidden className="size-4" />
         </ToolButton>
         <Divider />
         <ToolButton label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={() => store().undo()}>

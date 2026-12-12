@@ -42,7 +42,7 @@ function paintAttributes(paint: PaintAttributes): [string, string][] {
 
 function serializeNode(node: SVGElementNode, indent: string): string {
   if (node.type === "raw") {
-    const transform = composeTransform(node.offset, undefined);
+    const transform = composeTransform(node.offset, node.transform);
     // Raw markup carries its own transform; editor moves wrap it in a group.
     return transform
       ? `${indent}<g transform="${escapeAttribute(transform)}">${node.markup}</g>`

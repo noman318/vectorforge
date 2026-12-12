@@ -46,7 +46,13 @@ interface BaseNode {
   /** Label shown in the layers panel. */
   name: string;
   visible: boolean;
-  /** Transform from the source markup, kept verbatim. */
+  /** Locked nodes cannot be selected or moved on the canvas. */
+  locked: boolean;
+  /**
+   * Transform kept verbatim from the source markup (or composed when a
+   * group is ungrouped). For raw nodes it wraps the markup, which keeps
+   * its own transform.
+   */
   transform?: string;
   /**
    * Translation applied by the editor (moves), in SVG user units of the
@@ -104,4 +110,8 @@ export interface RawNode extends BaseNode {
 
 export type SVGElementNode = ShapeNode | GroupNode | RawNode;
 
-export type EditorTool = "select" | "hand";
+/** Canvas tools. Shape tools draw a new shape by dragging. */
+export type EditorTool = "select" | "hand" | "rect" | "ellipse" | "line";
+
+export const SHAPE_TOOLS = ["rect", "ellipse", "line"] as const satisfies readonly EditorTool[];
+export type ShapeTool = (typeof SHAPE_TOOLS)[number];

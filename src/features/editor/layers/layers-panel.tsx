@@ -1,30 +1,63 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { ChevronRight, Eye, EyeOff, Lock } from "lucide-react";
+import { ChevronRight, Code2, Eye, EyeOff, Lock, LockOpen } from "lucide-react";
 import { countNodes } from "@/features/editor/document/tree";
 import type { SVGElementNode } from "@/features/editor/editor.types";
 import {
   selectDocument,
-  selectSelectedId,
+  selectSelectedIds,
   useEditorStore,
 } from "@/features/editor/store/editor.store";
+
+const rowButton =
+  "flex size-6 shrink-0 items-center justify-center rounded-vf-sm text-vf-text-tertiary hover:bg-vf-surface-inset hover:text-vf-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-vf-accent";
+
+/** Inline rename field; commits on Enter or blur, cancels on Escape. */
+function RenameField({ node, onDone }: { node: SVGElementNode; onDone: () => void }) {
+  const [value, setValue] = useState(node.name);
+  const commit = () => {
+    const name = value.trim();
+    if (name && name !== node.name) {
+      useEditorStore.getState().execute({ type: "rename", nodeId: node.id, from: node.name, to: name });
+    }
+    onDone();
+  };
+  return (
+    <input
+      autoFocus
+      aria-label={`Rename ${node.name}`}
+      value={value}
+      maxLength={120}
+      onChange={(event) => setValue(event.currentTarget.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+        if (event.key === "Escape") onDone();
+        // Keep editor shortcuts (Delete, arrows…) out of the text field.
+        event.stopPropagation();
+      }}
+      className="h-6 min-w-0 flex-1 rounded-vf-sm border border-vf-accent bg-vf-surface px-1 text-sm focus-visible:outline-none"
+    />
+  );
+}
 
 const LayerRow = memo(function LayerRow({
   node,
   depth,
-  selectedId,
+  selected,
   expanded,
   onToggleExpand,
 }: {
   node: SVGElementNode;
   depth: number;
-  selectedId: string | null;
+  selected: ReadonlySet<string>;
   expanded: ReadonlySet<string>;
   onToggleExpand: (id: string) => void;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
-  const isSelected = node.id === selectedId;
+  const [renaming, setRenaming] = useState(false);
+  const isSelected = selected.has(node.id);
   const isGroup = node.type === "group";
   const isOpen = isGroup && expanded.has(node.id);
 
@@ -34,7 +67,7 @@ const LayerRow = memo(function LayerRow({
   }, [isSelected]);
 
   const swatch = node.paint.fill && node.paint.fill !== "none" ? node.paint.fill : undefined;
-  const { select, execute } = useEditorStore.getState();
+  const { execute } = useEditorStore.getState();
 
   return (
     <>
@@ -63,36 +96,53 @@ const LayerRow = memo(function LayerRow({
           className="size-3 shrink-0 rounded-sm border border-vf-border-strong"
           style={{ background: swatch }}
         />
+        {renaming ? (
+          <RenameField node={node} onDone={() => setRenaming(false)} />
+        ) : (
+          <button
+            type="button"
+            onClick={(event) => {
+              const store = useEditorStore.getState();
+              if (event.ctrlKey || event.metaKey || event.shiftKey) store.toggleSelection(node.id);
+              else store.select(node.id);
+            }}
+            onDoubleClick={() => setRenaming(true)}
+            aria-current={isSelected ? "true" : undefined}
+            title="Click to select · Ctrl/Shift-click to add · double-click to rename"
+            className="min-w-0 flex-1 truncate rounded-vf-sm text-left focus-visible:outline-2 focus-visible:outline-vf-accent"
+          >
+            {node.name}
+          </button>
+        )}
+        {node.type === "raw" && (
+          <Code2 aria-label="Kept as markup; cannot be restyled" className="size-3.5 shrink-0 text-vf-text-tertiary" />
+        )}
         <button
           type="button"
-          onClick={() => select(node.id)}
-          aria-current={isSelected ? "true" : undefined}
-          className="min-w-0 flex-1 truncate rounded-vf-sm text-left focus-visible:outline-2 focus-visible:outline-vf-accent"
+          onClick={() => execute({ type: "setLocked", nodeId: node.id, locked: !node.locked })}
+          aria-label={node.locked ? `Unlock ${node.name}` : `Lock ${node.name}`}
+          title={node.locked ? "Unlock" : "Lock"}
+          className={`${rowButton} ${node.locked ? "" : "opacity-0 group-hover:opacity-100"}`}
         >
-          {node.name}
+          {node.locked ? <Lock aria-hidden className="size-3.5" /> : <LockOpen aria-hidden className="size-3.5" />}
         </button>
-        {node.type === "raw" && (
-          <Lock aria-label="Not editable" className="size-3.5 shrink-0 text-vf-text-tertiary" />
-        )}
         <button
           type="button"
           onClick={() => execute({ type: "setVisibility", nodeId: node.id, visible: !node.visible })}
           aria-label={node.visible ? `Hide ${node.name}` : `Show ${node.name}`}
           title={node.visible ? "Hide" : "Show"}
-          className={`flex size-6 items-center justify-center rounded-vf-sm text-vf-text-tertiary hover:bg-vf-surface-inset hover:text-vf-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-vf-accent ${
-            node.visible ? "opacity-0 group-hover:opacity-100" : ""
-          }`}
+          className={`${rowButton} ${node.visible ? "opacity-0 group-hover:opacity-100" : ""}`}
         >
           {node.visible ? <Eye aria-hidden className="size-3.5" /> : <EyeOff aria-hidden className="size-3.5" />}
         </button>
       </li>
       {isOpen &&
-        node.children.map((child) => (
+        [...node.children].reverse().map((child) => (
           <LayerRow
             key={child.id}
             node={child}
             depth={depth + 1}
-            selectedId={selectedId}
+            selected={selected}
             expanded={expanded}
             onToggleExpand={onToggleExpand}
           />
@@ -104,10 +154,11 @@ const LayerRow = memo(function LayerRow({
 /** Layer list, topmost layer first (reverse paint order, as in design tools). */
 export function LayersPanel() {
   const document = useEditorStore(selectDocument);
-  const selectedId = useEditorStore(selectSelectedId);
+  const selectedIds = useEditorStore(selectSelectedIds);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   if (!document) return null;
+  const selected = new Set(selectedIds);
 
   const toggleExpand = (id: string) =>
     setExpanded((current) => {
@@ -137,7 +188,7 @@ export function LayersPanel() {
               key={node.id}
               node={node}
               depth={0}
-              selectedId={selectedId}
+              selected={selected}
               expanded={expanded}
               onToggleExpand={toggleExpand}
             />
