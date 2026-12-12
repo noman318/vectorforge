@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import {
   History,
   PanelLeftClose,
@@ -29,8 +29,37 @@ const NAV_ITEMS: readonly NavItem[] = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function WorkspaceSidebar() {
+function NavLinks({ activeHref, isCollapsed }: { activeHref: string | null; isCollapsed: boolean }) {
+  return NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+    const isActive = href === activeHref;
+    return (
+      <Link
+        key={href}
+        href={href}
+        aria-current={isActive ? "page" : undefined}
+        title={label}
+        className={`flex h-9 items-center gap-3 rounded-vf-sm px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent ${
+          isActive
+            ? "bg-vf-accent-soft font-medium text-vf-accent"
+            : "text-vf-text-secondary hover:bg-vf-surface-muted hover:text-vf-text"
+        }`}
+      >
+        <Icon aria-hidden className="size-4 shrink-0" />
+        <span className={isCollapsed ? "sr-only" : "sr-only md:not-sr-only"}>{label}</span>
+      </Link>
+    );
+  });
+}
+
+function ActiveNavLinks({ isCollapsed }: { isCollapsed: boolean }) {
   const pathname = usePathname();
+  const active = NAV_ITEMS.find(
+    ({ href }) => pathname === href || pathname.startsWith(`${href}/`),
+  );
+  return <NavLinks activeHref={active?.href ?? null} isCollapsed={isCollapsed} />;
+}
+
+export function WorkspaceSidebar() {
   const isCollapsed = useWorkspaceStore(selectIsSidebarCollapsed);
   const toggleSidebar = useWorkspaceStore(selectToggleSidebar);
 
@@ -59,27 +88,11 @@ export function WorkspaceSidebar() {
       </div>
 
       <nav aria-label="Workspace" className="flex flex-1 flex-col gap-1 p-2">
-        {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-          const isActive = pathname === href || pathname.startsWith(`${href}/`);
-          return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={isActive ? "page" : undefined}
-              title={label}
-              className={`flex h-9 items-center gap-3 rounded-vf-sm px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent ${
-                isActive
-                  ? "bg-vf-accent-soft font-medium text-vf-accent"
-                  : "text-vf-text-secondary hover:bg-vf-surface-muted hover:text-vf-text"
-              }`}
-            >
-              <Icon aria-hidden className="size-4 shrink-0" />
-              <span className={isCollapsed ? "sr-only" : "sr-only md:not-sr-only"}>
-                {label}
-              </span>
-            </Link>
-          );
-        })}
+        {/* The pathname is request data on dynamic routes (e.g. /editor/[jobId]),
+            so the static shell renders the links without an active state. */}
+        <Suspense fallback={<NavLinks activeHref={null} isCollapsed={isCollapsed} />}>
+          <ActiveNavLinks isCollapsed={isCollapsed} />
+        </Suspense>
       </nav>
 
       <div className="hidden border-t border-vf-border p-2 md:block">

@@ -192,3 +192,16 @@ export async function getConversionResult(
     filename: conversion.output.filename,
   };
 }
+
+/** Loads the original uploaded image of a conversion. */
+export async function getConversionOriginal(
+  id: string,
+): Promise<{ ok: true; data: Buffer; mimeType: string } | { ok: false }> {
+  if (!mongoose.isValidObjectId(id)) return { ok: false };
+
+  await connectToDatabase();
+  const asset = await ConversionAssetModel.findOne({ conversionId: id, kind: "original" }).lean();
+  if (!asset) return { ok: false };
+
+  return { ok: true, data: await getStorage().get(asset.storageKey), mimeType: asset.mimeType };
+}

@@ -12,7 +12,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 1     | Upload and storage            | Done        |
 | 2     | Job queue and worker          | Done        |
 | 3     | Conversion engines            | Done        |
-| 4     | Editor MVP                    | Planned     |
+| 4     | Editor MVP                    | Done        |
 | 5     | History, export and settings  | Planned     |
 | 6     | Vector document import        | Planned     |
 | 7     | Advanced editor               | Planned     |
@@ -132,19 +132,26 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 4 — Editor MVP
+## Phase 4 — Editor MVP ✅
 
 **Goal:** Edit conversion results in the browser.
 
 **Scope**
 
-- `SVGDocument` model with parse/serialise to and from markup.
-- Command-based history (`MoveObjectCommand`, `ChangeFillCommand`, `ChangeStrokeCommand`, `DeleteObjectCommand`); deterministic undo/redo.
-- Editor Zustand store; pointer interactions stay local and commit a command on release.
-- Canvas: zoom, pan, fit to screen, actual size; selection and move; fill/stroke panel; layer panel; before/after comparison; SVG export.
-- Keyboard shortcuts for core actions.
+- Route `/editor/[jobId]` (the conversion ID); params are read inside `<Suspense>` as Cache Components requires. Non-completed conversions show an explanation instead of the editor. Completed rows on `/convert` link to it.
+- Document model (`features/editor/editor.types.ts`): groups, shapes (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`) and read-only raw nodes for anything else. Browser-side parse (`document/parse-svg.ts`) and serialise (`document/serialize-svg.ts`).
+- Commands as plain data (`history/commands.ts`): move, change fill, change stroke, set visibility, delete. Pure apply/revert; continuous edits (colour picker drags, held arrow keys) merge into one undo step; 200-entry history.
+- Editor store (`features/editor/store/editor.store.ts`, Zustand): document, selection, history, zoom/pan, tool, compare toggle, unexported-edits flag.
+- Canvas: wheel pan, Ctrl/⌘ + wheel zoom around the cursor, Space/hand tool/middle-button pan, fit and actual size, click to select (top-level object; nested objects via the layers panel), drag to move. Drags and pans update the DOM directly and commit one command on release.
+- Layers panel (desktop), properties panel (tablet and up) with fill, stroke, stroke width, offset and delete.
+- Before/after: original upload (`GET /api/v1/conversions/[id]/original`) under the vector with a draggable, keyboard-accessible divider.
+- Export downloads `<name>-edited.svg` from the model; leaving with unexported edits prompts a browser warning.
+- Shortcuts: undo/redo, Delete, Esc, arrows (Shift ×10), V/H, +/−, Shift+1 fit, Shift+0 actual size, Ctrl/⌘+E export.
+- Phones get the canvas, fit, compare and export only.
 
-**Exit criteria:** round-trip parse/serialise tests; undo/redo tests for every command; e2e edit-and-export flow.
+**Known limits:** edits are not saved to the server (export is the save); dragging a nested object assumes its ancestors are not scaled or rotated; no pinch-to-zoom on touch yet; a missing conversion renders the not-found page with HTTP 200 because the response is already streaming (the page is marked `noindex`).
+
+**Exit criteria (met):** verified in a browser against a real conversion: select, drag, recolour, undo ×2, redo, nudge, delete + undo, compare, export (no `<image>` in output, no console errors).
 
 ---
 

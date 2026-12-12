@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { Ban, Clock, Download, ExternalLink, Loader2, RotateCcw, X } from "lucide-react";
+import { Ban, Clock, Download, ExternalLink, Loader2, PenTool, RotateCcw, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { conversionResultUrl } from "@/features/conversion/conversion.service";
 import { localFiles } from "@/features/upload/upload.files";
@@ -164,6 +165,15 @@ function RowActions({ item, onRemove, onCancel, onRetry }: { item: UploadItem } 
 
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {conversion?.status === "COMPLETED" && (
+        <Link
+          href={`/editor/${encodeURIComponent(conversion.id)}`}
+          className="flex h-8 items-center gap-1.5 rounded-vf-sm px-2.5 text-sm font-medium text-vf-text-secondary transition-colors hover:bg-vf-surface-muted hover:text-vf-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent"
+        >
+          <PenTool aria-hidden className="size-4" />
+          Edit
+        </Link>
+      )}
       {conversion?.status === "COMPLETED" && (
         <a
           href={`${conversionResultUrl(conversion.id)}?disposition=inline`}
