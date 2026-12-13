@@ -93,7 +93,10 @@ services:
         condition: service_healthy
     environment:
       <<: *app-environment
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET (32+ random characters)}
+      # Not `:?`: Compose resolves every service, even ones whose profile is
+      # off, so a required variable would break `services:up`. Without it the
+      # web app fails every auth request with a clear error instead.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       BETTER_AUTH_URL: ${APP_URL:-http://localhost:3001}
     ports:
       - "127.0.0.1:3001:3000"

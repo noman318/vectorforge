@@ -66,6 +66,9 @@ both hardened (non-root, read-only filesystem, no capabilities).
 | `npm run services:up` / `services:down` | Start / stop Docker services |
 | `npm run cleanup`   | Remove expired conversions and orphaned files (`-- --dry-run` to preview) |
 | `npm run storage:create-bucket` | Create the S3 bucket for `STORAGE_DRIVER=s3` |
+| `npm run docs:screenshots` | Capture UI screenshots into `docs/screenshots/` (app and worker must be running) |
+| `npm run docs:pdf` | Capture screenshots, then build `docs/VectorForge-Technical-Overview.pdf` |
+| `npm run docs:pdf:build` | Rebuild the PDF from the existing screenshots |
 
 ## Layout
 
@@ -78,6 +81,7 @@ src/server       server-only code (database, storage, conversion engines)
 src/store        global Zustand stores
 src/workers      background worker entry points
 docs/PHASES.md   delivery plan and status
+docs/overview    source of the technical overview PDF
 src/types        shared domain types
 tests/           unit, integration and e2e tests
 ```

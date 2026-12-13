@@ -10,6 +10,7 @@ import { parseSvg, SvgParseError } from "@/features/editor/document/parse-svg";
 import { useEditorShortcuts } from "@/features/editor/hooks/use-editor-shortcuts";
 import { useEditorExport } from "@/features/editor/hooks/use-editor-export";
 import { LayersPanel } from "@/features/editor/layers/layers-panel";
+import { AutoStartTour } from "@/features/onboarding/components/auto-start-tour";
 import { selectIsDirty, useEditorStore } from "@/features/editor/store/editor.store";
 import { conversionResultUrl } from "@/features/conversion/conversion.service";
 import { usePreferencesStore } from "@/store/preferences.store";
@@ -75,6 +76,7 @@ export function EditorWorkspace({ conversion }: { conversion: ConversionDto }) {
       />
       {load.kind === "ready" ? (
         <div className="flex min-h-0 flex-1">
+          <AutoStartTour id="editor" />
           <LayersPanel />
           <EditorCanvas originalUrl={`/api/v1/conversions/${encodeURIComponent(conversion.id)}/original`} />
           <PropertiesPanel />

@@ -9,6 +9,7 @@ import { CONVERSION_PRESETS } from "@/lib/config/conversion-presets";
 import { formatBytes } from "@/lib/format";
 import { STATUS_DISPLAY } from "@/features/conversion/conversion-status";
 import { HistoryRowActions } from "@/features/history/components/history-row-actions";
+import { AutoStartTour } from "@/features/onboarding/components/auto-start-tour";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
 import { listConversions } from "@/server/conversions/conversion-records.service";
@@ -82,9 +83,10 @@ function HistoryRow({ conversion }: { conversion: ConversionDto }) {
       : null;
 
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    // Wraps the actions onto their own line when the row is too narrow (phones).
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3" data-tour="history-row">
       <Thumbnail conversion={conversion} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-48">
         <div className="flex items-baseline gap-2">
           <p className="truncate text-sm font-medium" title={conversion.originalFile.filename}>
             {conversion.originalFile.filename}
@@ -141,7 +143,7 @@ async function HistoryList({ searchParams }: { searchParams: Promise<SearchParam
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 md:p-6">
-      <nav aria-label="Filter by status" className="flex flex-wrap gap-1">
+      <nav aria-label="Filter by status" data-tour="history-filters" className="flex flex-wrap gap-1">
         {FILTERS.map((filter) => {
           const active = filter.status === query.status;
           return (
@@ -172,6 +174,8 @@ async function HistoryList({ searchParams }: { searchParams: Promise<SearchParam
           aria-label="Conversions"
           className="rounded-vf-md border border-vf-border bg-vf-surface shadow-vf-panel"
         >
+          {/* The tour explains rows, so it waits until there is one. */}
+          <AutoStartTour id="history" />
           <ul className="divide-y divide-vf-border">
             {conversions.map((conversion) => (
               <HistoryRow key={conversion.id} conversion={conversion} />

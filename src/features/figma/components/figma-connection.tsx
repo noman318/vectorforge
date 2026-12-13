@@ -57,7 +57,7 @@ export function FigmaConnection() {
   }
 
   return (
-    <section className="grid gap-4 border-t border-vf-border py-6 md:grid-cols-[14rem_1fr] md:gap-8">
+    <section data-tour="settings-figma" className="grid gap-4 border-t border-vf-border py-6 md:grid-cols-[14rem_1fr] md:gap-8">
       <div>
         <h2 className="text-sm font-medium">Figma</h2>
         <p className="mt-1 text-xs text-vf-text-secondary">

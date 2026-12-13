@@ -53,7 +53,7 @@ export function FigmaImport() {
   }
 
   return (
-    <div className="text-sm">
+    <div className="text-sm" data-tour="figma-import">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}

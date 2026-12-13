@@ -11,9 +11,20 @@ import {
 } from "@/store/preferences.store";
 import { useShallow } from "zustand/react/shallow";
 
-function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+function Section({
+  title,
+  description,
+  tour,
+  children,
+}: {
+  title: string;
+  description: string;
+  /** `data-tour` target for the Settings tour. */
+  tour?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="grid gap-4 border-b border-vf-border py-6 last:border-b-0 md:grid-cols-[14rem_1fr] md:gap-8">
+    <section data-tour={tour} className="grid gap-4 border-b border-vf-border py-6 last:border-b-0 md:grid-cols-[14rem_1fr] md:gap-8">
       <div>
         <h2 className="text-sm font-medium">{title}</h2>
         <p className="mt-1 text-xs text-vf-text-secondary">{description}</p>
@@ -104,7 +115,7 @@ export function PreferencesForm() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 md:px-6">
-      <Section title="Conversion" description="Defaults for new conversions on the Convert page.">
+      <Section title="Conversion" tour="settings-conversion" description="Defaults for new conversions on the Convert page.">
         <div>
           <label htmlFor={modeSelectId} className="text-sm font-medium">
             Default mode
@@ -132,7 +143,7 @@ export function PreferencesForm() {
         />
       </Section>
 
-      <Section title="Editor" description="How documents open in the SVG editor.">
+      <Section title="Editor" tour="settings-editor" description="How documents open in the SVG editor.">
         <Segmented
           label="Initial zoom"
           value={prefs.editorInitialZoom}
@@ -150,7 +161,7 @@ export function PreferencesForm() {
         />
       </Section>
 
-      <Section title="Export" description="Used by the editor's Export button and Ctrl/⌘ + E.">
+      <Section title="Export" tour="settings-export" description="Used by the editor's Export button and Ctrl/⌘ + E.">
         <Segmented
           label="Default format"
           value={prefs.defaultExportFormat}

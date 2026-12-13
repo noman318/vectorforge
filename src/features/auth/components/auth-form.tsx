@@ -40,7 +40,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       setPending(false);
       setError(
         result.error.status === 429
-          ? "Too many attempts. Wait a minute and try again."
+          ? "Too many attempts. Please try again later."
           : (result.error.message ?? "Something went wrong. Try again."),
       );
       return;

@@ -10,6 +10,7 @@ import {
   type NumericControl,
 } from "@/lib/config/conversion-presets";
 import { useConversionActions } from "@/features/conversion/hooks/use-conversion-actions";
+import { AutoStartTour } from "@/features/onboarding/components/auto-start-tour";
 import { selectStartableIds, useUploadStore } from "@/features/upload/store/upload.store";
 import { selectDefaultMode, selectShowAdvancedByDefault, usePreferencesStore } from "@/store/preferences.store";
 import type { ConversionMode, ConversionOptions } from "@/types/conversion";
@@ -102,13 +103,14 @@ export function ConversionSettings() {
       aria-labelledby="conversion-settings-heading"
       className="rounded-vf-md border border-vf-border bg-vf-surface shadow-vf-panel"
     >
+      <AutoStartTour id="convert" />
       <header className="border-b border-vf-border px-4 py-2.5">
         <h2 id="conversion-settings-heading" className="text-sm font-medium">
           Conversion mode
         </h2>
       </header>
 
-      <fieldset className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
+      <fieldset data-tour="conversion-modes" className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
         <legend className="sr-only">Conversion mode</legend>
         {PRESET_ORDER.map((mode) => {
           const { label, description } = CONVERSION_PRESETS[mode];
@@ -140,7 +142,7 @@ export function ConversionSettings() {
       </fieldset>
 
       <div className="border-t border-vf-border">
-        <div className="flex items-center justify-between px-4 py-2">
+        <div className="flex items-center justify-between px-4 py-2" data-tour="advanced-settings">
           <button
             type="button"
             onClick={() => setAdvancedChoice(!showAdvanced)}
@@ -203,6 +205,7 @@ export function ConversionSettings() {
         <button
           type="button"
           onClick={handleConvert}
+          data-tour="convert-button"
           disabled={isStarting}
           className="inline-flex h-9 items-center gap-2 rounded-vf-sm bg-vf-accent px-4 text-sm font-medium text-vf-on-accent transition-colors hover:bg-vf-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent active:bg-vf-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
         >

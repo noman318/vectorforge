@@ -46,6 +46,7 @@ export function UploadDropzone({ onFiles, isFull }: UploadDropzoneProps) {
       onDragOver={(event) => event.preventDefault()}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
+      data-tour="dropzone"
       className={`flex flex-col items-center justify-center rounded-vf-md border border-dashed px-6 py-10 text-center transition-colors ${
         isDragging
           ? "border-vf-accent bg-vf-accent-soft"

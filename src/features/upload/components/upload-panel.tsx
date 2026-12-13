@@ -5,11 +5,13 @@ import { ConversionSettings } from "@/features/conversion/components/conversion-
 import { useConversionActions } from "@/features/conversion/hooks/use-conversion-actions";
 import { useConversionPolling } from "@/features/conversion/hooks/use-conversion-polling";
 import { FigmaImport } from "@/features/figma/components/figma-import";
+import { AutoStartTour } from "@/features/onboarding/components/auto-start-tour";
 import { UploadDropzone } from "@/features/upload/components/upload-dropzone";
 import { UploadItemRow } from "@/features/upload/components/upload-item-row";
 import { useUploadActions } from "@/features/upload/hooks/use-upload-actions";
 import {
   selectActiveCount,
+  selectHasCompleted,
   selectOrder,
   selectUploadedCount,
   useUploadStore,
@@ -23,9 +25,13 @@ export function UploadPanel() {
   const order = useUploadStore(selectOrder);
   const activeCount = useUploadStore(selectActiveCount);
   const uploadedCount = useUploadStore(selectUploadedCount);
+  const hasCompleted = useUploadStore(selectHasCompleted);
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 md:p-6">
+      {/* Tours start the first time their controls appear. */}
+      <AutoStartTour id="workspace" />
+      {hasCompleted && <AutoStartTour id="results" />}
       <UploadDropzone
         onFiles={addFiles}
         isFull={activeCount >= UPLOAD_LIMITS.maxBatchSize}
@@ -35,6 +41,7 @@ export function UploadPanel() {
       {order.length > 0 && (
         <section
           aria-label="Uploads"
+          data-tour="uploads"
           className="rounded-vf-md border border-vf-border bg-vf-surface shadow-vf-panel"
         >
           <header className="flex items-center justify-between border-b border-vf-border px-4 py-2.5">

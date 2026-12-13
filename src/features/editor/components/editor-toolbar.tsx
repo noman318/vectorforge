@@ -143,6 +143,7 @@ export function EditorToolbar({
       {/* Editing tools: tablet and up. Phones get preview and export only. */}
       <div className="hidden items-center gap-1 md:flex">
         <Divider />
+        <div className="flex items-center gap-1" data-tour="editor-tools">
         <ToolButton label="Select" shortcut="V" pressed={tool === "select"} onClick={() => store().setTool("select")}>
           <MousePointer2 aria-hidden className="size-4" />
         </ToolButton>
@@ -158,16 +159,20 @@ export function EditorToolbar({
         <ToolButton label="Line" shortcut="L" pressed={tool === "line"} onClick={() => store().setTool("line")}>
           <Slash aria-hidden className="size-4" />
         </ToolButton>
+        </div>
         <Divider />
+        <div className="flex items-center gap-1" data-tour="editor-history">
         <ToolButton label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={() => store().undo()}>
           <Undo2 aria-hidden className="size-4" />
         </ToolButton>
         <ToolButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={() => store().redo()}>
           <Redo2 aria-hidden className="size-4" />
         </ToolButton>
+        </div>
       </div>
 
       <div className="ml-auto flex items-center gap-1">
+        <div className="flex items-center gap-1" data-tour="editor-zoom">
         <ToolButton
           label="Zoom out"
           shortcut="−"
@@ -196,7 +201,9 @@ export function EditorToolbar({
         <ToolButton label="Fit to screen" shortcut="Shift+1" onClick={() => store().fitToScreen()}>
           <Maximize aria-hidden className="size-4" />
         </ToolButton>
+        </div>
         <Divider />
+        <div data-tour="editor-compare">
         <ToolButton
           label={canCompare ? "Compare with original" : "Comparison is not available for this file type"}
           pressed={canCompare && compare}
@@ -205,6 +212,7 @@ export function EditorToolbar({
         >
           <Columns2 aria-hidden className="size-4" />
         </ToolButton>
+        </div>
         <Divider />
         {exportError ? (
           <span role="alert" className="hidden max-w-56 truncate px-1 text-xs text-vf-danger lg:inline" title={exportError}>
@@ -213,7 +221,7 @@ export function EditorToolbar({
         ) : (
           isDirty && <span className="hidden px-1 text-xs text-vf-warning lg:inline">Unexported edits</span>
         )}
-        <div className="ml-1 flex items-center">
+        <div className="ml-1 flex items-center" data-tour="editor-export">
           <button
             type="button"
             onClick={() => void runExport(defaultFormat)}

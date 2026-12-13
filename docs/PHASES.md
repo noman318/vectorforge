@@ -17,7 +17,7 @@ Each phase ends in a working, tested state. Do not start a phase until the previ
 | 6     | Vector document import        | Done        |
 | 7     | Advanced editor               | Done        |
 | 8     | Figma, hardening and launch   | Done        |
-| 9     | Onboarding and documentation  | Planned     |
+| 9     | Onboarding and documentation  | Done        |
 
 ## Decisions
 
@@ -238,7 +238,7 @@ These were settled before Phase 0 and apply to all phases.
 
 ---
 
-## Phase 9 — Onboarding walkthrough and project documentation
+## Phase 9 — Onboarding walkthrough and project documentation ✅
 
 **Goals:**
 
@@ -349,5 +349,18 @@ A single reference document, `docs/VectorForge-Technical-Overview.pdf`, generate
    9. Known limitations and roadmap.
 5. **Review:** check every screenshot matches the current UI, every decision matches the code, and the PDF is readable (bookmarks for each section, page numbers, legible screenshots).
 
-**Exit criteria:** each tour runs end to end on desktop, the workspace tour on mobile; skip and completion persist; replay works from Help; tooltips are keyboard- and screen-reader-accessible; no tour appears for returning users; E2E tests cover first-run, skip and replay. `npm run docs:pdf` regenerates the screenshots and the PDF from scratch, and the PDF covers every section above with current screenshots.
+### Delivered
+
+- **Tours** (`src/features/onboarding/`): six tours instead of the planned single workspace tour, each starting when its controls first appear — *Getting started* (Convert, first visit), *Converting files* (first upload waiting for options), *Using your results* (first completed conversion), *Editor* (first document loaded), *History* (first visit with at least one conversion) and *Settings*. Copy lives in `tours.ts` and follows the tables above, split across those tours.
+- **Runner:** `react-joyride` 3.2, loaded with `next/dynamic` only while a tour runs. Steps are resolved when a tour starts; steps whose `data-tour` target is missing or hidden are dropped, and on phones (< 640 px) only steps marked `mobile` remain. A tour with no visible steps is not marked seen and is retried on a later visit or a larger screen.
+- **Tooltip** (`tour-tooltip.tsx`): Tailwind only; title, body, step counter, Back/Next/Done, Skip tour, ✕. Esc skips, Left/Right navigate (capture phase, so page shortcuts don't also fire); Joyride's focus trap keeps focus in the card; cards beside a target are narrowed so they fit next to the sidebar on phones.
+- **Store** (`onboarding.store.ts`): seen tours with their outcome (persisted, `vf-onboarding`), the active tour, tours unavailable this visit, the shortcuts dialog. Editor shortcuts are paused while a tour or the dialog is open.
+- **Help menu** in the sidebar (tours for the current page and Keyboard shortcuts), `?` opens the shortcuts dialog (native modal `<dialog>`), **Settings → Guided tours → Show tours again**.
+- **Fixes found while capturing screenshots:** upload and History rows wrap their actions onto a second line on phones (filenames and status were being squeezed); the Compose `BETTER_AUTH_SECRET` check no longer breaks `services:up`; the auth throttling message no longer says "wait a minute" for the hourly sign-up limit.
+- **Documentation:** `scripts/capture-screenshots.ts` (32 screenshots: signed-out pages, every tour, Convert, editor, History, Settings, four phone views; demo conversions deleted afterwards), `docs/overview/technical-overview.md` (all nine sections), `scripts/build-docs-pdf.ts` (Markdown via `marked`, theme tokens from `globals.css`, cover, contents, PDF bookmarks, page numbers). `npm run docs:pdf` rebuilds everything; output `docs/VectorForge-Technical-Overview.pdf` (~37 A4 pages).
+- **Tests:** `tests/e2e/onboarding.spec.ts` (finish, skip persists, replay from Help, shortcuts). The shared E2E session marks all tours as seen so they don't cover controls in other tests.
+
+**Known limits:** tour progress and preferences are per browser; the screenshot script leaves its demo account behind (one sign-up per run, so the hourly sign-up limit allows about ten runs an hour); raster-only PDF and "nothing to edit" error screens are not captured because the host has no Inkscape.
+
+**Exit criteria (met):** each tour runs end to end on desktop, the workspace tour on mobile; skip and completion persist; replay works from Help; tooltips are keyboard- and screen-reader-accessible; no tour appears for returning users; E2E tests cover first-run, skip and replay. `npm run docs:pdf` regenerates the screenshots and the PDF from scratch, and the PDF covers every section above with current screenshots.
 

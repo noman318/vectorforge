@@ -26,7 +26,8 @@ test("upload, convert, edit, export and delete", async ({ page }) => {
 
   // Edit: recolour the triangle and export
   await row.getByRole("link", { name: "Edit" }).click();
-  await expect(page.getByRole("heading", { name: "Layers" })).toBeVisible();
+  // The dev server may still be compiling the editor on first visit.
+  await expect(page.getByRole("heading", { name: "Layers" })).toBeVisible({ timeout: 20_000 });
   const triangle = page.locator('svg [data-node-id][fill="#b42318" i]').first();
   const box = await triangle.boundingBox();
   if (!box) throw new Error("triangle not rendered");

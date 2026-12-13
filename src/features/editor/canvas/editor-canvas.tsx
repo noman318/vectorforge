@@ -448,6 +448,7 @@ export function EditorCanvas({ originalUrl }: { originalUrl: string }) {
       ref={viewportRef}
       role="application"
       aria-label="Canvas"
+      data-tour="editor-canvas"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

@@ -337,6 +337,7 @@ export function PropertiesPanel() {
   return (
     <aside
       aria-label="Properties"
+      data-tour="editor-properties"
       className="hidden w-64 shrink-0 flex-col overflow-y-auto border-l border-vf-border bg-vf-surface md:flex"
     >
       <header className="flex h-10 shrink-0 items-center border-b border-vf-border px-3">

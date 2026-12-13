@@ -322,6 +322,13 @@ export const selectUploadedCount = (state: UploadStore) =>
     return kind === "uploaded" || kind === "removing";
   }).length;
 
+/** True once any entry has a completed conversion (starts the results tour). */
+export const selectHasCompleted = (state: UploadStore) =>
+  state.order.some((id) => {
+    const status = state.items[id]?.status;
+    return status?.kind === "uploaded" && status.conversion.status === "COMPLETED";
+  });
+
 /**
  * IDs of uploaded raster items whose conversion can be started with the
  * current settings (status UPLOADED). Documents are imported automatically

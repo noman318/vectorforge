@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { createMoveCommand } from "@/features/editor/document/operations";
 import { useEditorStore } from "@/features/editor/store/editor.store";
+import { useOnboardingStore } from "@/features/onboarding/store/onboarding.store";
 
 const ZOOM_STEP = 1.25;
 
@@ -121,6 +122,9 @@ export function useEditorShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
+      // Keys belong to the tour or shortcuts dialog while they are open.
+      const onboarding = useOnboardingStore.getState();
+      if (onboarding.activeTour || onboarding.shortcutsOpen) return;
       if (handleShortcut(event)) event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);

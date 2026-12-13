@@ -18,6 +18,8 @@ import {
 } from "@/store/workspace.store";
 import { usePreferencesStore } from "@/store/preferences.store";
 import { AccountMenu } from "@/components/navigation/account-menu";
+import { HelpButton, HelpMenu } from "@/features/onboarding/components/help-menu";
+import { useOnboardingStore } from "@/features/onboarding/store/onboarding.store";
 
 interface NavItem {
   href: "/convert" | "/history" | "/settings";
@@ -38,6 +40,7 @@ function NavLinks({ activeHref, isCollapsed }: { activeHref: string | null; isCo
       <Link
         key={href}
         href={href}
+        data-tour={`nav-${label.toLowerCase()}`}
         aria-current={isActive ? "page" : undefined}
         title={label}
         className={`flex h-9 items-center gap-3 rounded-vf-sm px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vf-accent ${
@@ -65,11 +68,12 @@ export function WorkspaceSidebar() {
   const isCollapsed = useWorkspaceStore(selectIsSidebarCollapsed);
   const toggleSidebar = useWorkspaceStore(selectToggleSidebar);
 
-  // Load persisted preferences after mount (see `skipHydration` in both
+  // Load persisted preferences after mount (see `skipHydration` in these
   // stores). The sidebar is on every workspace page, so this runs once for all.
   useEffect(() => {
     void useWorkspaceStore.persist.rehydrate();
     void usePreferencesStore.persist.rehydrate();
+    void useOnboardingStore.persist.rehydrate();
   }, []);
 
   const ToggleIcon = isCollapsed ? PanelLeftOpen : PanelLeftClose;
@@ -91,7 +95,7 @@ export function WorkspaceSidebar() {
         </Link>
       </div>
 
-      <nav aria-label="Workspace" className="flex flex-1 flex-col gap-1 p-2">
+      <nav aria-label="Workspace" data-tour="nav" className="flex flex-1 flex-col gap-1 p-2">
         {/* The pathname is request data on dynamic routes (e.g. /editor/[jobId]),
             so the static shell renders the links without an active state. */}
         <Suspense fallback={<NavLinks activeHref={null} isCollapsed={isCollapsed} />}>
@@ -99,6 +103,12 @@ export function WorkspaceSidebar() {
         </Suspense>
       </nav>
 
+      <div className="border-t border-vf-border p-2">
+        {/* Reads the pathname to offer the tours for the current page. */}
+        <Suspense fallback={<HelpButton isCollapsed={isCollapsed} />}>
+          <HelpMenu isCollapsed={isCollapsed} />
+        </Suspense>
+      </div>
       <div className="border-t border-vf-border py-1">
         <AccountMenu isCollapsed={isCollapsed} />
       </div>

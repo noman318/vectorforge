@@ -171,6 +171,7 @@ export function LayersPanel() {
   return (
     <aside
       aria-label="Layers"
+      data-tour="editor-layers"
       className="hidden w-60 shrink-0 flex-col border-r border-vf-border bg-vf-surface lg:flex"
     >
       <header className="flex h-10 shrink-0 items-center justify-between border-b border-vf-border px-3">

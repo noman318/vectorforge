@@ -50,7 +50,7 @@ export function HistoryRowActions({ conversion }: { conversion: ConversionDto })
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="ml-auto flex flex-col items-end gap-1" data-tour="history-row-actions">
       <div className="flex items-center gap-1">
         {completed && (
           <>

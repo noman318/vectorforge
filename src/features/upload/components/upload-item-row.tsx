@@ -184,7 +184,7 @@ function RowActions({ item, onRemove, onCancel, onRetry }: { item: UploadItem } 
     status.kind === "uploading" ? `Cancel upload of ${item.name}` : `Remove ${item.name}`;
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className="ml-auto flex shrink-0 items-center gap-1" data-tour="row-actions">
       {conversion?.status === "COMPLETED" && (
         <Link
           href={`/editor/${encodeURIComponent(conversion.id)}`}
@@ -261,7 +261,8 @@ export function UploadItemRow({ id, ...actions }: UploadItemRowProps) {
   const showPreview = item.status.kind !== "rejected" && previewUrl && !isUnpreviewable;
 
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    // Wraps the actions onto their own line when the row is too narrow (phones).
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
       <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-vf-sm border border-vf-border bg-vf-surface-muted">
         {showPreview && (
           // A blob: URL or a private API response; next/image cannot optimise either.
@@ -271,7 +272,7 @@ export function UploadItemRow({ id, ...actions }: UploadItemRowProps) {
         {isUnpreviewable && <FileText aria-hidden className="size-5 text-vf-text-tertiary" />}
       </div>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-48">
         <div className="flex items-baseline gap-2">
           <p className="truncate text-sm font-medium" title={item.name}>
             {item.name}
